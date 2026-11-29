@@ -171,7 +171,7 @@ namespace ClassicUO.Game
                                 {
                                     dropFlags = true;
                                 }
-                                else if (ProfileManager.CurrentProfile.SmoothDoors && item2.ItemData.IsDoor)
+                                else if (ProfileManager.CurrentProfile.SmoothDoors && ProfileManager.CurrentProfile.AutoOpenDoors && item2.ItemData.IsDoor && !item2.IsLocked)
                                 {
                                     dropFlags = true;
                                 }
