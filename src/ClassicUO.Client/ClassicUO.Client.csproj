@@ -9,13 +9,13 @@
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(Configuration)'=='Release'">
-    <OutputPath>$(ProjectDir)..\..\bin\Release\</OutputPath>
+    <OutputPath Condition="'$(UseArtifactsOutput)' != 'true'">$(ProjectDir)..\..\bin\Release\</OutputPath>
     <PublishDir>$(ProjectDir)..\..\bin\dist\</PublishDir>
     <Optimize>true</Optimize>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(Configuration)'=='Debug'">
-    <OutputPath>$(ProjectDir)..\..\bin\Debug\</OutputPath>
+    <OutputPath Condition="'$(UseArtifactsOutput)' != 'true'">$(ProjectDir)..\..\bin\Debug\</OutputPath>
     <DefineConstants>$(DefineConstants)TRACE</DefineConstants>
   </PropertyGroup>
 

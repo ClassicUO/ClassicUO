@@ -1,0 +1,9 @@
+<Project>
+  <PropertyGroup>
+    <_OriginalDirectoryBuildProps>$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildProjectDirectory)'))</_OriginalDirectoryBuildProps>
+  </PropertyGroup>
+  <Import Project="$(_OriginalDirectoryBuildProps)" Condition="'$(_OriginalDirectoryBuildProps)' != ''" />
+  <PropertyGroup>
+    <BaseIntermediateOutputPath>$(ArtifactsPath)/obj/$(MSBuildProjectName)/</BaseIntermediateOutputPath>
+  </PropertyGroup>
+</Project>
