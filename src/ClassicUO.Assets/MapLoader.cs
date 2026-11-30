@@ -228,6 +228,17 @@ namespace ClassicUO.Assets
             if (_filesMap[0].Length / mapblocksize == 393216 || FileManager.Version < ClientVersion.CV_4011D)
             {
                 MapsDefaultSize[0, 0] = MapsDefaultSize[1, 0] = 6144;
+
+                // map1 may be a real, wider file: only a missing/empty one (faked below with map0) shares map0's width.
+                var map1 = _filesMap[1];
+                if (FileManager.Version >= ClientVersion.CV_4011D && map1 != null && map1.Length > 0)
+                {
+                    long rowBytes = (long) (MapsDefaultSize[1, 1] >> 3) * mapblocksize;
+                    if (map1.Length % rowBytes == 0)
+                    {
+                        MapsDefaultSize[1, 0] = (int) (map1.Length / rowBytes) << 3;
+                    }
+                }
             }
 
             // This is an hack to patch correctly all maps when you have to fake map1
