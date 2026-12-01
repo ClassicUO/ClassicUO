@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "artifacts": {
+    "ClassicUO.bin.x86_64": "0e69e1b66b01f2e9308324a538e850a4bd3987b8da362cd0acab2e9fbcae0811",
+    "System.dll": "b186cc07d7dc6dbabf1bf2c268d72223d57ee5228400e3e2acbd428fc03e8cdf",
+    "System.Numerics.dll": "9d7feded918a419a44ba265f7434fb43a2560db3763c10479b34155e8aa30d77"
+  }
+}

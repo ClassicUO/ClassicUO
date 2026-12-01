@@ -18,5 +18,5 @@ fi
 dotnet publish "$root/src/ClassicUO.Bootstrap/src/ClassicUO.Bootstrap.csproj" -c Release -o "$output_directory" "${args[@]}"
 dotnet publish "$root/src/ClassicUO.Client" -c Release -p:NativeLib=Shared -p:OutputType=Library -r "$target" -o "$output_directory" "${args[@]}"
 if [[ "$target" == linux-x64 ]]; then
-    cp -- "$root/scripts/prepare-linux.py" "$output_directory/prepare-linux.py"
+    cp -- "$root/scripts/prepare-linux.py" "$root/scripts/prepare-linux-manifest.json" "$output_directory/"
 fi
