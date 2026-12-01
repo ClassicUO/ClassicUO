@@ -4,6 +4,7 @@ using ClassicUO.IO;
 using ClassicUO.Utility;
 using ClassicUO.Utility.Logging;
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -18,6 +19,8 @@ namespace ClassicUO.Assets
         private UOFileMul[] _staDif;
         private UOFileMul[] _staDifi;
         private UOFileMul[] _staDifl;
+        private string[] _mapErrors;
+        private string[] _mapErrorsX;
 
         // cannot be a const, due to UOLive implementation
         public static int MAPS_COUNT = 6;
@@ -33,7 +36,7 @@ namespace ClassicUO.Assets
         public int[,] MapBlocksSize { get; private set; }
 
         // ReSharper disable RedundantExplicitArraySize
-        public int[,] MapsDefaultSize { get; protected set; } = new int[6, 2]
+        private static readonly int[,] DefaultMapSizes = new int[6, 2]
             // ReSharper restore RedundantExplicitArraySize
             {
                 {
@@ -55,6 +58,8 @@ namespace ClassicUO.Assets
                     1280, 4096
                 }
             };
+
+        public int[,] MapsDefaultSize { get; protected set; } = (int[,])DefaultMapSizes.Clone();
 
         public int PatchesCount { get; private set; }
         public int[] MapPatchCount { get; private set; }
@@ -91,6 +96,8 @@ namespace ClassicUO.Assets
             MapBlocksSize = new int[MAPS_COUNT, 2];
 
             BlockData = new IndexMap[MAPS_COUNT][];
+            _mapErrors = new string[MAPS_COUNT];
+            _mapErrorsX = new string[MAPS_COUNT];
 
             _mapDif = new UOFileMul[MAPS_COUNT];
             _mapDifl = new UOFileMul[MAPS_COUNT];
@@ -99,8 +106,30 @@ namespace ClassicUO.Assets
             _staDifl = new UOFileMul[MAPS_COUNT];
         }
 
+        public override void ClearResources()
+        {
+            var closed = new HashSet<FileReader>();
+            void Close(FileReader[] files)
+            {
+                if (files == null) return;
+                foreach (var file in files)
+                    if (file != null && closed.Add(file)) file.Dispose();
+            }
+
+            Close(_filesMap); Close(_filesMapX);
+            Close(_filesStatics); Close(_filesStaticsX);
+            Close(_filesIdxStatics); Close(_filesIdxStaticsX);
+            Close(_mapDif); Close(_mapDifl); Close(_staDif); Close(_staDifi); Close(_staDifl);
+            _filesMap = _filesMapX = _filesStatics = _filesStaticsX = _filesIdxStatics = _filesIdxStaticsX = null;
+            _currentMapFiles = _currentStaticsFiles = _currentIdxStaticsFiles = null;
+            _mapDif = _mapDifl = _staDif = _staDifi = _staDifl = null;
+        }
+
         public override unsafe void Load()
         {
+            ClearResources();
+            MAPS_COUNT = 6;
+            MapsDefaultSize = (int[,])DefaultMapSizes.Clone();
             bool foundOneMap = false;
 
             if (!string.IsNullOrEmpty(MapsLayouts))
@@ -147,16 +176,37 @@ namespace ClassicUO.Assets
                 if (FileManager.IsUOPInstallation && File.Exists(path))
                 {
                     var uopFile = new UOFileUop(path, $"build/map{i}legacymul/{{0:D8}}.dat");
-                    uopFile.FillEntries();
-
-                    _filesMap[i] = uopFile;
+                    try
+                    {
+                        if (uopFile.Length > 0)
+                            uopFile.FillEntries();
+                        _filesMap[i] = uopFile;
+                    }
+                    catch (Exception ex) when (ex is ArgumentException || ex is IOException || ex is EndOfStreamException || ex is NullReferenceException)
+                    {
+                        uopFile.Dispose();
+                        _mapErrors[i] = $"map{i} UOP is malformed: {ex.Message}";
+                    }
 
                     path = FileManager.GetUOFilePath($"map{i}xLegacyMUL.uop");
                     if (File.Exists(path))
                     {
                         var uopFileX = new UOFileUop(path, $"build/map{i}legacymul/{{0:D8}}.dat");
-                        uopFileX.FillEntries();
-                        _filesMapX[i] = uopFileX;
+                        try
+                        {
+                            if (uopFileX.Length == 0)
+                                uopFileX.Dispose();
+                            else
+                            {
+                                uopFileX.FillEntries();
+                                _filesMapX[i] = uopFileX;
+                            }
+                        }
+                        catch (Exception ex) when (ex is ArgumentException || ex is IOException || ex is NullReferenceException || ex is IndexOutOfRangeException || ex is OverflowException)
+                        {
+                            uopFileX.Dispose();
+                            _mapErrorsX[i] = $"map{i}x UOP is malformed: {ex.Message}";
+                        }
                     }
 
 
@@ -225,32 +275,44 @@ namespace ClassicUO.Assets
 
             int mapblocksize = sizeof(MapBlock);
 
-            if (_filesMap[0].Length / mapblocksize == 393216 || FileManager.Version < ClientVersion.CV_4011D)
+            if (string.IsNullOrEmpty(MapsLayouts) && ((_filesMap[0] is UOFileMul map0 && map0.Length / mapblocksize == 393216) || FileManager.Version < ClientVersion.CV_4011D))
             {
-                MapsDefaultSize[0, 0] = MapsDefaultSize[1, 0] = 6144;
-
-                // map1 may be a real, wider file: only a missing/empty one (faked below with map0) shares map0's width.
-                var map1 = _filesMap[1];
-                if (FileManager.Version >= ClientVersion.CV_4011D && map1 != null && map1.Length > 0)
+                MapsDefaultSize[0, 0] = 6144;
+                if (MAPS_COUNT > 1)
                 {
-                    long rowBytes = (long) (MapsDefaultSize[1, 1] >> 3) * mapblocksize;
-                    if (map1.Length % rowBytes == 0)
+                    MapsDefaultSize[1, 0] = 6144;
+
+                    var map1 = _filesMap[1] as UOFileMul;
+                    if (FileManager.Version >= ClientVersion.CV_4011D && map1 != null && map1.Length > 0)
                     {
-                        MapsDefaultSize[1, 0] = (int) (map1.Length / rowBytes) << 3;
+                        long rowBytes = (long) (MapsDefaultSize[1, 1] >> 3) * mapblocksize;
+                        if (rowBytes > 0 && map1.Length % rowBytes == 0)
+                        {
+                            MapsDefaultSize[1, 0] = (int) (map1.Length / rowBytes) << 3;
+                        }
                     }
                 }
             }
 
-            // This is an hack to patch correctly all maps when you have to fake map1
-            if (_filesMap[1] == null || _filesMap[1].Length == 0)
+            ValidateMapSizes();
+
+            if (MAPS_COUNT > 1 && _mapErrors[1] == null && (_filesMap[1] == null || _filesMap[1].Length == 0) && _filesMap[0] != null && _filesMap[0].Length > 0 && _mapErrors[0] == null)
             {
+                _filesMap[1]?.Dispose();
+                _filesStatics[1]?.Dispose();
+                _filesIdxStatics[1]?.Dispose();
                 _filesMap[1] = _filesMap[0];
                 _filesStatics[1] = _filesStatics[0];
                 _filesIdxStatics[1] = _filesIdxStatics[0];
+                MapsDefaultSize[1, 0] = MapsDefaultSize[0, 0];
+                MapsDefaultSize[1, 1] = MapsDefaultSize[0, 1];
             }
 
-            if (_filesMapX[1] == null || _filesMapX[1].Length == 0)
+            if (MAPS_COUNT > 1 && _mapErrorsX[1] == null && (_filesMapX[1] == null || _filesMapX[1].Length == 0))
             {
+                _filesMapX[1]?.Dispose();
+                _filesStaticsX[1]?.Dispose();
+                _filesIdxStaticsX[1]?.Dispose();
                 _filesMapX[1] = _filesMapX[0];
                 _filesStaticsX[1] = _filesStaticsX[0];
                 _filesIdxStaticsX[1] = _filesIdxStaticsX[0];
@@ -266,12 +328,55 @@ namespace ClassicUO.Assets
             _filesStatics.CopyTo(_currentStaticsFiles, 0);
         }
 
+        private unsafe void ValidateMapSizes()
+        {
+            for (int i = 0; i < MAPS_COUNT; i++)
+            {
+                var map = _filesMap[i];
+                if (map == null || map.Length == 0 || _mapErrors[i] != null) continue;
+                var index = _filesIdxStatics[i];
+                int height = MapsDefaultSize[i, 1];
+                if (index == null || index.Length == 0 || index.Length % sizeof(StaidxBlock) != 0 || _filesStatics[i] == null || height <= 0 || height % 8 != 0)
+                {
+                    _mapErrors[i] = $"map{i}: missing or malformed static index or map height";
+                    continue;
+                }
+                long blocks = index.Length / sizeof(StaidxBlock);
+                if (map is UOFileMul && (map.Length % sizeof(MapBlock) != 0 || map.Length / sizeof(MapBlock) != blocks))
+                {
+                    _mapErrors[i] = $"map{i}: map and static index block counts differ";
+                    continue;
+                }
+                if (blocks % (height / 8) != 0 || blocks / (height / 8) > int.MaxValue / 8)
+                {
+                    _mapErrors[i] = $"map{i}: static index does not match map height";
+                    continue;
+                }
+                int width = (int)(blocks / (height / 8)) * 8;
+                if (string.IsNullOrEmpty(MapsLayouts))
+                    MapsDefaultSize[i, 0] = width;
+                else if (MapsDefaultSize[i, 0] != width)
+                    _mapErrors[i] = $"map{i}: layout does not match static index";
+            }
+        }
+
         public unsafe void LoadMap(int i, bool useXFiles = false)
         {
+            if (i >= 0 && i < MAPS_COUNT && _mapErrors[i] != null)
+                throw new InvalidDataException(_mapErrors[i]);
+            if (useXFiles && i >= 0 && i < MAPS_COUNT && _mapErrorsX[i] != null)
+                throw new InvalidDataException(_mapErrorsX[i]);
             if (i < 0 || i + 1 > MAPS_COUNT || _currentMapFiles[i] == null)
             {
                 i = 0;
             }
+
+            if (_mapErrors[i] != null)
+                throw new InvalidDataException(_mapErrors[i]);
+            if (useXFiles && _mapErrorsX[i] != null)
+                throw new InvalidDataException(_mapErrorsX[i]);
+            if (_currentMapFiles[i] == null || _currentMapFiles[i].Length == 0)
+                throw new FileNotFoundException($"map{i}: map file is unavailable");
 
             if (useXFiles)
             {
@@ -322,21 +427,34 @@ namespace ClassicUO.Assets
             var staticblocksize = sizeof(StaticsBlock);
             var width = MapBlocksSize[i, 0];
             var height = MapBlocksSize[i, 1];
-            var maxblockcount = width * height;
-            BlockData[i] = new IndexMap[maxblockcount];
+            long blockCount = (long)width * height;
+            if (width <= 0 || height <= 0 || blockCount > int.MaxValue)
+                throw new InvalidDataException($"map{i}: invalid map dimensions");
+            int maxblockcount = (int)blockCount;
             var file = _currentMapFiles[i];
             var fileidx = _currentIdxStaticsFiles[i];
             var staticfile = _currentStaticsFiles[i];
 
-            if (fileidx == null && i == 1)
+            if (staticfile == null)
+                throw new InvalidDataException($"map{i}: static file is missing");
+            if (fileidx == null || fileidx.Length < (long)maxblockcount * staticidxblocksize)
+                throw new InvalidDataException($"map{i}: static index is missing or truncated");
+            if (file is UOFileMul && file.Length < (long)maxblockcount * mapblocksize)
+                throw new InvalidDataException($"map{i}: map file is truncated");
+            if (file is UOFileUop uopFile)
             {
-                fileidx = _currentIdxStaticsFiles[0];
+                int chunks = (int)(((long)maxblockcount + 4095) / 4096);
+                for (int chunk = 0; chunk < chunks; chunk++)
+                {
+                    if (chunk >= uopFile.Entries.Length)
+                        throw new InvalidDataException($"map{i}: UOP map chunk {chunk} is missing");
+                    var entry = uopFile.Entries[chunk];
+                    int required = Math.Min(4096, maxblockcount - chunk * 4096) * mapblocksize;
+                    if (entry.Offset <= 0 || entry.Length < required || entry.Offset > file.Length - entry.Length)
+                        throw new InvalidDataException($"map{i}: UOP map chunk {chunk} is missing or truncated");
+                }
             }
-
-            if (staticfile == null && i == 1)
-            {
-                staticfile = _currentStaticsFiles[0];
-            }
+            BlockData[i] = new IndexMap[maxblockcount];
 
             ulong uopoffset = 0;
             int fileNumber = -1;
