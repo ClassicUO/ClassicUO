@@ -47,7 +47,7 @@ git clone --recursive https://github.com/ClassicUO/ClassicUO.git
 cd ClassicUO/scripts
 bash build-naot.sh
 ```
-Binaries available in `bin/dist` folder
+Binaries available in `bin/dist` folder. For Linux prerequisites, isolated output and optional Razor/Mono integration, see [LINUX_BUILD.md](LINUX_BUILD.md).
 > [!WARNING] 
 > To execute .sh scripts on Windows, use Git Bash which can be installed with Git itself: https://git-scm.com/download/win
 
