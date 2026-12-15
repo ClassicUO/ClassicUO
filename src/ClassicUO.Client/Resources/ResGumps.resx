@@ -872,7 +872,7 @@ Time left: {1:00}:{2:00}:{3:00}</value>
     <value>Cost</value>
   </data>
   <data name="Erase" xml:space="preserve">
-    <value>Erase</value>
+    <value>Erase. Hold Ctrl to remove one stair piece on supported servers.</value>
   </data>
   <data name="EyedropperTool" xml:space="preserve">
     <value>Eyedropper Tool</value>
