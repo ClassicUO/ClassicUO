@@ -13,6 +13,7 @@ using ClassicUO.IO;
 using ClassicUO.Input;
 using ClassicUO.Resources;
 using ClassicUO.Network;
+using ClassicUO.Utility;
 using Microsoft.Xna.Framework;
 
 namespace ClassicUO.Game.Managers
@@ -1598,11 +1599,16 @@ namespace ClassicUO.Game.Managers
 
             GenerateFloorPlace();
 
-            message = GetSupportWarning(house.Components, plot, foundationItem.Z);
+            message = GetSupportWarning(house.Components, plot, foundationItem.Z, static item =>
+            {
+                int label = (item.Graphic < 0x4000 ? 1020000 : 1078872) + item.Graphic;
+                return Client.Game.UO.FileManager.Clilocs.GetString(label, item.Name ?? string.Empty);
+            });
             return true;
         }
 
-        internal static string GetSupportWarning(IEnumerable<Multi> components, Rectangle plot, int foundationZ)
+        internal static string GetSupportWarning(IEnumerable<Multi> components, Rectangle plot, int foundationZ,
+            Func<Multi, string> getTileName)
         {
             // The server owns the working design. Local support checks are advisory.
             foreach (Multi item in components)
@@ -1616,8 +1622,12 @@ namespace ClassicUO.Game.Managers
                 }
 
                 int story = 1 + DesignLevel(item.Z - foundationZ - 7, (item.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_ROOF) != 0);
+                string name = getTileName(item);
+                string tile = string.IsNullOrWhiteSpace(name)
+                    ? $"0x{item.Graphic:X4}"
+                    : $"{StringHelper.GetPluralAdjustedString(name.Trim())} (0x{item.Graphic:X4})";
                 return string.Format(ResGumps.HouseSupportWarning, story, item.X - plot.X + 1,
-                    item.Y - plot.Y + 1, item.Graphic);
+                    item.Y - plot.Y + 1, tile);
             }
 
             return null;

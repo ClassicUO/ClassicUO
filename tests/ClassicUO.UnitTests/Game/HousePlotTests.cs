@@ -114,6 +114,22 @@ namespace ClassicUO.UnitTests.Game
             Assert.False(HouseCustomizationManager.ShouldGroupStairs(CUSTOM_HOUSE_BUILD_TYPE.CHBT_NORMAL, true));
         }
 
+        [Theory]
+        [InlineData("stone tile", "stone tile (0x0519)")]
+        [InlineData("stone tile%s%", "stone tile (0x0519)")]
+        [InlineData(" ", "0x0519")]
+        public void WarningNamesTheFlaggedPiece(string name, string expected)
+        {
+            var floor = new Multi(null)
+            {
+                IsCustom = true, Graphic = 0x0519, X = 103, Y = 208, Z = 27,
+                State = CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_INCORRECT_PLACE
+            };
+            string warning = HouseCustomizationManager.GetSupportWarning(
+                new[] { floor }, new Rectangle(100, 200, 12, 12), 0, _ => name);
+            Assert.Contains($"Check support for {expected} on story 2, tile (4, 9)", warning);
+        }
+
         [Fact]
         public void WarningSkipsHelpersAndLocatesLowRoofOnRaisedFoundation()
         {
@@ -124,9 +140,9 @@ namespace ClassicUO.UnitTests.Game
             var roof = new Multi(null) { IsCustom = true, X = 103, Y = 205, Z = 34, State = CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_ROOF };
             var components = new[] { helper, preview, roof };
 
-            Assert.Null(HouseCustomizationManager.GetSupportWarning(components, plot, 10));
+            Assert.Null(HouseCustomizationManager.GetSupportWarning(components, plot, 10, _ => "bark roof"));
             roof.State |= bad;
-            Assert.Contains("story 2, tile (4, 6)", HouseCustomizationManager.GetSupportWarning(components, plot, 10));
+            Assert.Contains("story 2, tile (4, 6)", HouseCustomizationManager.GetSupportWarning(components, plot, 10, _ => "bark roof"));
         }
     }
 }
