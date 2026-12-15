@@ -10,6 +10,63 @@ namespace ClassicUO.UnitTests.Game
     public class HousePlotTests
     {
         [Theory]
+        [InlineData(0)]
+        [InlineData(5)]
+        [InlineData(10)]
+        [InlineData(15)]
+        public void StairBlocksOnlyCollideOnTheirOwnStory(int offset)
+        {
+            const int baseZ = -13;
+            var block = new Multi(null) { IsCustom = true, Z = (sbyte)(baseZ + offset) };
+            Assert.True(HouseCustomizationManager.OccupiesStory(block, baseZ, 1, false));
+            Assert.False(HouseCustomizationManager.OccupiesStory(block, baseZ, 2, false));
+
+            block.Z = (sbyte)(baseZ + 17);
+            block.State = CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_ROOF;
+            Assert.False(HouseCustomizationManager.OccupiesStory(block, baseZ, 1, false));
+            Assert.True(HouseCustomizationManager.OccupiesStory(block, baseZ, 1, true));
+            Assert.True(HouseCustomizationManager.OccupiesStory(block, baseZ, 2, false));
+        }
+
+        [Theory]
+        [InlineData(0x181D)]
+        [InlineData(0x1828)]
+        public void TeleporterNeedsSupportAndDoesNotDisableWall(int graphic)
+        {
+            var tiles = new ClassicUO.Assets.StaticTiles[0x1829];
+            tiles[13].Height = 20;
+            var support = new ClassicUO.Game.Data.CustomHousePlaceInfo { Bottom = 1, DirectSupports = 1 };
+            var pad = new Multi(null) { IsCustom = true, Graphic = (ushort)graphic, X = 2, Y = 2, Z = 27 };
+            var wall = new Multi(null) { IsCustom = true, Graphic = 13, X = 2, Y = 2, Z = 7 };
+            var floor = new Multi(null) { IsCustom = true, Graphic = 1305, X = 2, Y = 2, Z = 27 };
+            var pieces = new System.Collections.Generic.List<Multi> { pad };
+            void Validate() => HouseCustomizationManager.ValidateDesignGrid(pieces,
+                new Rectangle(0, 0, 7, 7), 7, 3, tiles, id => id == 13 ? support : null);
+
+            Validate();
+            Assert.True(pad.State.HasFlag(CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_INCORRECT_PLACE));
+
+            pad.Z = 7;
+            pieces.Add(wall);
+            pieces.Add(floor);
+            Validate();
+            Assert.All(pieces, p => Assert.False(p.State.HasFlag(CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_INCORRECT_PLACE)));
+        }
+
+        [Fact]
+        public void ShortRoofOnNorthEdgeUsesRoofSupport()
+        {
+            var roof = new Multi(null)
+            {
+                IsCustom = true, Graphic = 9984, X = 2, Y = 0, Z = 4,
+                State = CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_ROOF
+            };
+            HouseCustomizationManager.ValidateDesignGrid(new() { roof }, new Rectangle(0, 0, 7, 7),
+                7, 3, new ClassicUO.Assets.StaticTiles[9985], _ => null);
+            Assert.False(roof.State.HasFlag(CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_INCORRECT_PLACE));
+        }
+
+        [Theory]
         [InlineData(100, 200, false, true)]
         [InlineData(100, 201, true, false)]
         [InlineData(101, 200, true, false)]

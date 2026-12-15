@@ -1538,8 +1538,26 @@ namespace ClassicUO.Resources {
             }
         }
         
+        public static string HouseDataUnavailable {
+            get {
+                return ResourceManager.GetString("HouseDataUnavailable", resourceCulture);
+            }
+        }
+
+        public static string HouseInvalidPlot {
+            get {
+                return ResourceManager.GetString("HouseInvalidPlot", resourceCulture);
+            }
+        }
+
+        public static string HouseSupportWarning {
+            get {
+                return ResourceManager.GetString("HouseSupportWarning", resourceCulture);
+            }
+        }
+
         /// <summary>
-        ///   Looks up a localized string similar to Erase.
+        ///   Looks up a localized string similar to Erase. Hold Ctrl to remove one stair piece on supported servers.
         /// </summary>
         public static string Erase {
             get {
