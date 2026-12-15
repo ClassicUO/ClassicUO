@@ -11,6 +11,7 @@ using ClassicUO.Game.Scenes;
 using ClassicUO.Game.UI.Gumps;
 using ClassicUO.IO;
 using ClassicUO.Input;
+using ClassicUO.Resources;
 using ClassicUO.Network;
 using Microsoft.Xna.Framework;
 
@@ -332,7 +333,8 @@ namespace ClassicUO.Game.Managers
 
             // Recompute per-piece legality on the floor grid and flag any piece
             // that cannot be legally supported in its current position.
-            ValidateDesignGrid(foundationItem, house);
+            ValidateDesignGrid(house.Components, GetPlot(_bounds), foundationItem.Z + 7, FloorCount,
+                Client.Game.UO.FileManager.TileData.StaticData, GetPlaceInfo);
 
             z = foundationItem.Z + 7;
 
@@ -634,25 +636,9 @@ namespace ClassicUO.Game.Managers
                             {
                                 if (!CombinedStair)
                                 {
-                                    int minZ = foundationItem.Z + 7 + (CurrentFloor - 1) * 20;
-                                    int maxZ = minZ + 20;
-
-                                    if (CurrentFloor == 1)
-                                    {
-                                        minZ -= 7;
-                                    }
-
                                     foreach (Multi multiObject in multi)
                                     {
-                                        int testMinZ = minZ;
-
-                                        if ((multiObject.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_ROOF) != 0)
-                                        {
-                                            testMinZ -= 3;
-                                        }
-
-                                        if (multiObject.Z < testMinZ || multiObject.Z >= maxZ || !multiObject.IsCustom || (multiObject.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_GENERIC_INTERNAL) != 0 /*|| (multiObject.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_DONT_REMOVE) != 0*/
-                                           )
+                                        if (!OccupiesStory(multiObject, MinHouseZ, CurrentFloor, false))
                                         {
                                             continue;
                                         }
@@ -775,6 +761,20 @@ namespace ClassicUO.Game.Managers
             SeekTile = false;
             SelectedGraphic = 0;
             CombinedStair = false;
+        }
+
+        internal static bool OccupiesStory(Multi piece, int baseZ, int story, bool includeAbove)
+        {
+            if (!piece.IsCustom || piece.IsDestroyed ||
+                (piece.State & (CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_GENERIC_INTERNAL |
+                                CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_PREVIEW)) != 0)
+            {
+                return false;
+            }
+
+            bool roof = (piece.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_ROOF) != 0;
+            int pieceStory = 1 + DesignLevel(piece.Z - baseZ, roof);
+            return pieceStory == story || (includeAbove && pieceStory == story + 1);
         }
 
         public bool CanBuildHere(List<CustomBuildObject> list, out CUSTOM_HOUSE_BUILD_TYPE type)
@@ -941,8 +941,6 @@ namespace ClassicUO.Game.Managers
                     return false;
 
                 var plot = GetPlot(_bounds);
-                var minZ = foundationItem.Z + (CurrentFloor - 1) * 20;
-                var maxZ = minZ + 20;
 
                 for (var i = 0; i < list.Count; ++i)
                 {
@@ -982,12 +980,7 @@ namespace ClassicUO.Game.Managers
                     {
                         foreach (var multi in house.GetMultiAt(gobj.X + item.X, gobj.Y + item.Y))
                         {
-                            if (!multi.IsCustom)
-                                continue;
-
-                            int collisionMaxZ = (type == CUSTOM_HOUSE_BUILD_TYPE.CHBT_STAIR && CombinedStair) ? maxZ + 20 : maxZ;
-
-                            if ((multi.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_GENERIC_INTERNAL) == 0 && multi.Z >= minZ && multi.Z < collisionMaxZ)
+                            if (OccupiesStory(multi, MinHouseZ, CurrentFloor, CombinedStair))
                             {
                                 if (type == CUSTOM_HOUSE_BUILD_TYPE.CHBT_STAIR)
                                 {
@@ -1072,8 +1065,6 @@ namespace ClassicUO.Game.Managers
             public bool Support;       // braced by a wall
             public bool FloorSupport;  // reached by a floor run
             public bool RoofSupport;   // reached by a roof run
-
-            public bool Locked;        // fixed foundation cell, never validated
         }
 
         // Recompute the legality of every placed piece.
@@ -1084,39 +1075,39 @@ namespace ClassicUO.Game.Managers
         // the floor below, flow floor/roof support along runs back to a braced cell, then
         // mark floors, roofs and walls legal from the settled support and the per-piece
         // support columns. The settled legal flags are written back onto each Multi.
-        private void ValidateDesignGrid(Item foundationItem, House house)
+        internal static void ValidateDesignGrid(List<Multi> components, Rectangle plot, int baseZ, int levels,
+            StaticTiles[] tiles, Func<ushort, CustomHousePlaceInfo> getPlaceInfo)
         {
-            // Index zero is the north/west wall line. Interior floors start at (1,1).
-            Rectangle plot = GetPlot(_bounds);
             int ox = plot.X;
             int oy = plot.Y;
             int w = plot.Width;
             int h = plot.Height;
-            int levels = FloorCount;
 
             if (w < 1 || w > 32 || h < 1 || h > 32 || levels < 1 || levels > 4)
             {
                 return;
             }
 
-            int baseZ = foundationItem.Z + 7;
-
             var grid = new DesignCell[w, h, levels];
 
-            int CanGoW(ushort gfx) { CustomHousePlaceInfo i = GetPlaceInfo(gfx); return i == null ? 0 : i.CanGoW; }
-            int CanGoN(ushort gfx) { CustomHousePlaceInfo i = GetPlaceInfo(gfx); return i == null ? 0 : i.CanGoN; }
-            int CanGoNWS(ushort gfx) { CustomHousePlaceInfo i = GetPlaceInfo(gfx); return i == null ? 0 : i.CanGoNWS; }
-            int DirectSup(ushort gfx) { CustomHousePlaceInfo i = GetPlaceInfo(gfx); return i == null ? 0 : i.DirectSupports; }
-            int Bottom(ushort gfx) { CustomHousePlaceInfo i = GetPlaceInfo(gfx); return i == null ? 0 : i.Bottom; }
+            int CanGoW(ushort gfx) { CustomHousePlaceInfo i = getPlaceInfo(gfx); return i == null ? 0 : i.CanGoW; }
+            int CanGoN(ushort gfx) { CustomHousePlaceInfo i = getPlaceInfo(gfx); return i == null ? 0 : i.CanGoN; }
+            int CanGoNWS(ushort gfx) { CustomHousePlaceInfo i = getPlaceInfo(gfx); return i == null ? 0 : i.CanGoNWS; }
+            int DirectSup(ushort gfx) { CustomHousePlaceInfo i = getPlaceInfo(gfx); return i == null ? 0 : i.DirectSupports; }
+            int Bottom(ushort gfx) { CustomHousePlaceInfo i = getPlaceInfo(gfx); return i == null ? 0 : i.Bottom; }
 
             bool InGrid(int x, int y) => (uint)x < (uint)w && (uint)y < (uint)h;
 
-            // Slot a graphic by its tile data: a short or surface tile is a floor, a
-            // roof-flagged tile is a roof, anything else is a wall/object. Stairs are
-            // surfaces, so they land in the floor slot and are not validated like walls.
-            int SlotOf(ushort gfx)
+            int SlotOf(Multi piece)
             {
-                ref StaticTiles td = ref Client.Game.UO.FileManager.TileData.StaticData[gfx];
+                // The housing catalog identifies roofs even when tiledata describes
+                // a short surface (e.g. bark roof 9984).
+                if ((piece.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_ROOF) != 0)
+                {
+                    return 2;
+                }
+
+                ref StaticTiles td = ref tiles[piece.Graphic];
 
                 if (td.Height < 2 || (td.Flags & TileFlag.Surface) != 0)
                 {
@@ -1134,8 +1125,8 @@ namespace ClassicUO.Game.Managers
                     return false;
                 }
 
-                CustomHousePlaceInfo m = GetPlaceInfo(me);
-                CustomHousePlaceInfo o = GetPlaceInfo(other);
+                CustomHousePlaceInfo m = getPlaceInfo(me);
+                CustomHousePlaceInfo o = getPlaceInfo(other);
 
                 if (m == null || o == null)
                 {
@@ -1166,7 +1157,7 @@ namespace ClassicUO.Game.Managers
                 && (y != 0 || CanGoN(grid[x, 0, l].Object) != 0);
 
             // Fill the grid graphics from the placed components.
-            foreach (Multi mm in house.Components)
+            foreach (Multi mm in components)
             {
                 if (!mm.IsCustom || mm.IsDestroyed || (mm.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_PREVIEW) != 0)
                 {
@@ -1197,18 +1188,12 @@ namespace ClassicUO.Game.Managers
 
                 ushort gr = mm.Graphic;
 
-                switch (SlotOf(gr))
+                switch (SlotOf(mm))
                 {
                     case 0:
+                        // Teleporters (0x181D..0x1828) need support like other
+                        // surfaces. They must not disable a wall in the same cell.
                         grid[gx, gy, l].Floor = gr;
-
-                        // Certain fixed floor tiles are locked: they are not re-validated
-                        // and they block wall validation on their cell.
-                        if (gr >= 0x181D && gr < 0x1829)
-                        {
-                            grid[gx, gy, l].Locked = true;
-                        }
-
                         break;
 
                     case 2:
@@ -1429,7 +1414,7 @@ namespace ClassicUO.Game.Managers
 
                         if (l == levels - 1)
                         {
-                            ref StaticTiles td = ref Client.Game.UO.FileManager.TileData.StaticData[c.Floor];
+                            ref StaticTiles td = ref tiles[c.Floor];
 
                             if (td.Height >= 2 && (td.Flags & TileFlag.Surface) != 0)
                             {
@@ -1471,7 +1456,7 @@ namespace ClassicUO.Game.Managers
 
                         ref DesignCell c = ref grid[x, y, l];
 
-                        if (Bottom(c.Object) == 0 || c.Locked)
+                        if (Bottom(c.Object) == 0)
                         {
                             continue;
                         }
@@ -1500,7 +1485,7 @@ namespace ClassicUO.Game.Managers
 
                         ref DesignCell c = ref grid[x, y, l];
 
-                        if (c.Object == 0 || c.ObjectLegal != 0 || c.Locked)
+                        if (c.Object == 0 || c.ObjectLegal != 0)
                         {
                             continue;
                         }
@@ -1530,7 +1515,7 @@ namespace ClassicUO.Game.Managers
             }
 
             // Write the settled legality back onto each piece.
-            foreach (Multi mm in house.Components)
+            foreach (Multi mm in components)
             {
                 if (!mm.IsCustom || mm.IsDestroyed || (mm.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_PREVIEW) != 0)
                 {
@@ -1562,13 +1547,7 @@ namespace ClassicUO.Game.Managers
 
                 ref DesignCell cell = ref grid[gx, gy, l];
 
-                // Locked cells are fixed foundation tiles; their pieces are never flagged.
-                if (cell.Locked)
-                {
-                    continue;
-                }
-
-                bool legal = SlotOf(mm.Graphic) switch
+                bool legal = SlotOf(mm) switch
                 {
                     0 => cell.FloorLegal,
                     2 => cell.RoofLegal,
@@ -1589,14 +1568,14 @@ namespace ClassicUO.Game.Managers
 
             if (foundationItem == null || !_world.HouseManager.TryGetHouse(Serial, out House house))
             {
-                message = "House data is unavailable. Synchronize the design and try again.";
+                message = ResGumps.HouseDataUnavailable;
                 return false;
             }
 
             Rectangle plot = GetPlot(_bounds);
             if (plot.Width < 2 || plot.Width > 32 || plot.Height < 2 || plot.Height > 32 || FloorCount < 1 || FloorCount > 4)
             {
-                message = "Invalid plot dimensions. Synchronize the design and try again.";
+                message = ResGumps.HouseInvalidPlot;
                 return false;
             }
 
@@ -1620,8 +1599,8 @@ namespace ClassicUO.Game.Managers
                 }
 
                 int story = 1 + DesignLevel(item.Z - foundationZ - 7, (item.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_ROOF) != 0);
-                return $"Check support on story {story}, tile ({item.X - plot.X + 1}, {item.Y - plot.Y + 1}) from the northwest corner. " +
-                          "The client flagged this piece. Requesting server confirmation.";
+                return string.Format(ResGumps.HouseSupportWarning, story, item.X - plot.X + 1,
+                    item.Y - plot.Y + 1, item.Graphic);
             }
 
             return null;
