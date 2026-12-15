@@ -1680,6 +1680,6 @@ start your first counter</value>
     <value>Invalid plot dimensions. Synchronize the design and try again.</value>
   </data>
   <data name="HouseSupportWarning" xml:space="preserve">
-    <value>Check support on story {0}, tile ({1}, {2}) from the northwest corner, graphic 0x{3:X4}. Requesting server confirmation.</value>
+    <value>Check support for {3} on story {0}, tile ({1}, {2}) from the northwest corner. Requesting server confirmation.</value>
   </data>
 </root>
