@@ -47,6 +47,13 @@ namespace ClassicUO.Game.GameObjects
                     return false;
                 }
 
+                // Keep perimeter cells available for hit testing even when the guide is hidden.
+                if ((State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_PERIMETER) != 0 &&
+                    World.CustomHouseManager?.ShowPerimeterGuide(this) != true)
+                {
+                    return false;
+                }
+
                 if ((State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_INCORRECT_PLACE) != 0)
                 {
                     hue = 0x002B;

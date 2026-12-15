@@ -10,6 +10,19 @@ namespace ClassicUO.UnitTests.Game
     public class HousePlotTests
     {
         [Theory]
+        [InlineData(1, 0, 0, true, false, true)]
+        [InlineData(1, 0, 0, false, true, false)]
+        [InlineData(0, 1, 0, false, true, true)]
+        [InlineData(0, 1, 0, true, false, false)]
+        [InlineData(1, 1, 0, true, true, false)]
+        [InlineData(1, 1, 1, true, true, true)]
+        public void PerimeterUsesWallSupportFlags(int w, int n, int corner, bool west, bool north, bool expected)
+        {
+            var info = new ClassicUO.Game.Data.CustomHousePlaceInfo { CanGoW = w, CanGoN = n, CanGoNWS = corner };
+            Assert.Equal(expected, HouseCustomizationManager.AllowsEdge(info, west, north));
+        }
+
+        [Theory]
         [InlineData(0)]
         [InlineData(5)]
         [InlineData(10)]

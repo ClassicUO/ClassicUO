@@ -87,7 +87,18 @@ namespace ClassicUO.Game.Managers
         public readonly int[] FloorVisionState = new int[4];
 
 
-        public ushort SelectedGraphic;
+        private ushort _selectedGraphic;
+        private CustomHousePlaceInfo _selectedInfo;
+
+        public ushort SelectedGraphic
+        {
+            get => _selectedGraphic;
+            set
+            {
+                _selectedGraphic = value;
+                _selectedInfo = GetPlaceInfo(value);
+            }
+        }
 
         public readonly uint Serial;
         public Point StartPos, EndPos;
@@ -346,10 +357,11 @@ namespace ClassicUO.Game.Managers
                 {
                     for (int y = _bounds.Y; y < EndPos.Y; y++)
                     {
+                        bool perimeter = x == _bounds.X || y == _bounds.Y;
                         var mo = house.Add
                         (
                             0x0496,
-                            (ushort)(x == _bounds.X || y == _bounds.Y ? 0x34 : color),
+                            (ushort)(perimeter ? 0x34 : color),
                             (ushort)(foundationItem.X + (x - foundationItem.X)),
                             (ushort)(foundationItem.Y + (y - foundationItem.Y)),
                             (sbyte) z,
@@ -359,6 +371,11 @@ namespace ClassicUO.Game.Managers
 
                         mo.AlphaHue = 0xFF;
                         mo.State = CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_GENERIC_INTERNAL | CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_TRANSPARENT;
+                        if (perimeter)
+                        {
+                            mo.State |= CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_PERIMETER;
+                        }
+
                         mo.AddToTile();
                     }
                 }
@@ -971,7 +988,7 @@ namespace ClassicUO.Game.Managers
                     bool interiorOnly = CombinedStair || type == CUSTOM_HOUSE_BUILD_TYPE.CHBT_FLOOR;
 
                     if (!InsidePlot(plot, tileX, tileY, interiorOnly) ||
-                        (!CombinedStair && !ValidateItemPlace(plot, item.Graphic, tileX, tileY)))
+                        (!CombinedStair && !AllowsEdge(_selectedInfo, tileX == plot.X, tileY == plot.Y)))
                     {
                         return false;
                     }
@@ -1674,37 +1691,14 @@ namespace ClassicUO.Game.Managers
             return (res1, res2);
         }
 
-        private bool ValidateItemPlace(Rectangle rect, ushort graphic, int x, int y)
-        {
-            if (!rect.Contains(x, y))
-            {
-                return false;
-            }
+        internal bool ShowPerimeterGuide(Multi tile) =>
+            SelectedGraphic != 0 && State == CUSTOM_HOUSE_GUMP_STATE.CHGS_WALL &&
+            tile.Z == MinHouseZ + (CurrentFloor - 1) * 20 &&
+            AllowsEdge(_selectedInfo, tile.X == _bounds.X, tile.Y == _bounds.Y);
 
-            (int infoCheck1, int infoCheck2) = SeekGraphicInCustomHouseObjectList(ObjectsInfo, graphic);
-
-            if (infoCheck1 != -1 && infoCheck2 != -1)
-            {
-                CustomHousePlaceInfo info = ObjectsInfo[infoCheck1];
-
-                if (info.CanGoW == 0 && x == rect.X)
-                {
-                    return false;
-                }
-
-                if (info.CanGoN == 0 && y == rect.Y)
-                {
-                    return false;
-                }
-
-                if (info.CanGoNWS == 0 && x == rect.X && y == rect.Y)
-                {
-                    return false;
-                }
-            }
-
-            return true;
-        }
+        internal static bool AllowsEdge(CustomHousePlaceInfo info, bool west, bool north) =>
+            info == null || ((!west || info.CanGoW != 0) && (!north || info.CanGoN != 0) &&
+                             (!west || !north || info.CanGoNWS != 0));
 
         private void ParseFile<T>(List<T> list, string path) where T : CustomHouseObject, new()
         {
@@ -1879,6 +1873,7 @@ namespace ClassicUO.Game.Managers
         CHMOF_INCORRECT_PLACE = 0x100,
 
         CHMOF_DONT_REMOVE = 0x200,
-        CHMOF_PREVIEW = 0x400
+        CHMOF_PREVIEW = 0x400,
+        CHMOF_PERIMETER = 0x800
     }
 }
