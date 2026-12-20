@@ -275,10 +275,12 @@ namespace ClassicUO.Assets
 
             int mapblocksize = sizeof(MapBlock);
 
-            if (string.IsNullOrEmpty(MapsLayouts) && ((_filesMap[0] is UOFileMul map0 && map0.Length / mapblocksize == 393216) || FileManager.Version < ClientVersion.CV_4011D))
+            if (MAPS_COUNT > 0 && ((_filesMap[0] is UOFileMul map0 && map0.Length / mapblocksize == 393216) || FileManager.Version < ClientVersion.CV_4011D))
             {
+                if (!string.IsNullOrEmpty(MapsLayouts) && MapsDefaultSize[0, 0] != 6144)
+                    Log.Warn("map0: legacy map width overrides configured layout");
                 MapsDefaultSize[0, 0] = 6144;
-                if (MAPS_COUNT > 1)
+                if (MAPS_COUNT > 1 && string.IsNullOrEmpty(MapsLayouts))
                 {
                     MapsDefaultSize[1, 0] = 6144;
 
@@ -336,27 +338,15 @@ namespace ClassicUO.Assets
                 if (map == null || map.Length == 0 || _mapErrors[i] != null) continue;
                 var index = _filesIdxStatics[i];
                 int height = MapsDefaultSize[i, 1];
-                if (index == null || index.Length == 0 || index.Length % sizeof(StaidxBlock) != 0 || _filesStatics[i] == null || height <= 0 || height % 8 != 0)
-                {
-                    _mapErrors[i] = $"map{i}: missing or malformed static index or map height";
+                if (index == null || index.Length == 0 || height <= 0 || height % 8 != 0)
                     continue;
-                }
                 long blocks = index.Length / sizeof(StaidxBlock);
-                if (map is UOFileMul && (map.Length % sizeof(MapBlock) != 0 || map.Length / sizeof(MapBlock) != blocks))
-                {
-                    _mapErrors[i] = $"map{i}: map and static index block counts differ";
-                    continue;
-                }
-                if (blocks % (height / 8) != 0 || blocks / (height / 8) > int.MaxValue / 8)
-                {
-                    _mapErrors[i] = $"map{i}: static index does not match map height";
-                    continue;
-                }
-                int width = (int)(blocks / (height / 8)) * 8;
-                if (string.IsNullOrEmpty(MapsLayouts))
-                    MapsDefaultSize[i, 0] = width;
-                else if (MapsDefaultSize[i, 0] != width)
-                    _mapErrors[i] = $"map{i}: layout does not match static index";
+                if (map is UOFileMul && map.Length / sizeof(MapBlock) != blocks)
+                    Log.Warn($"map{i}: map and static index block counts differ");
+                if (string.IsNullOrEmpty(MapsLayouts) && index.Length % sizeof(StaidxBlock) == 0 &&
+                    blocks % (height / 8) == 0 && blocks / (height / 8) <= int.MaxValue / 8 &&
+                    (!(map is UOFileMul) || map.Length / sizeof(MapBlock) == blocks))
+                    MapsDefaultSize[i, 0] = (int)(blocks / (height / 8)) * 8;
             }
         }
 
@@ -378,41 +368,23 @@ namespace ClassicUO.Assets
             if (_currentMapFiles[i] == null || _currentMapFiles[i].Length == 0)
                 throw new FileNotFoundException($"map{i}: map file is unavailable");
 
-            if (useXFiles)
+            var selectedMap = useXFiles && _filesMapX[i] != null ? _filesMapX[i] : _filesMap[i];
+            var selectedIndex = useXFiles && _filesIdxStaticsX[i] != null
+                ? _filesIdxStaticsX[i] : _filesIdxStatics[i];
+            var selectedStatics = useXFiles && _filesStaticsX[i] != null ? _filesStaticsX[i] : _filesStatics[i];
+            if (i == 1)
             {
-                if (_currentMapFiles[i] != _filesMapX[i])
-                {
-                    BlockData[i] = null;
-                }
+                selectedIndex ??= _currentIdxStaticsFiles[0];
+                selectedStatics ??= _currentStaticsFiles[0];
             }
-            else
-            {
-                if (_currentMapFiles[i] != _filesMap[i])
-                {
-                    BlockData[i] = null;
-                }
-            }
-
-            if (BlockData[i] != null)
-            {
+            if (BlockData[i] != null && _currentMapFiles[i] == selectedMap &&
+                _currentIdxStaticsFiles[i] == selectedIndex && _currentStaticsFiles[i] == selectedStatics)
                 return;
-            }
 
-            _currentMapFiles[i] = _filesMap[i];
-            _currentStaticsFiles[i] = _filesStatics[i];
-            _currentIdxStaticsFiles[i] = _filesIdxStatics[i];
-
-            if (useXFiles)
-            {
-                if (_filesMapX[i] != null)
-                    _currentMapFiles[i] = _filesMapX[i];
-
-                if (_filesIdxStaticsX[i] != null)
-                    _currentIdxStaticsFiles[i] = _filesIdxStaticsX[i];
-
-                if (_filesStaticsX[i] != null)
-                    _currentStaticsFiles[i] = _filesStaticsX[i];
-            }
+            BlockData[i] = null;
+            _currentMapFiles[i] = selectedMap;
+            _currentIdxStaticsFiles[i] = selectedIndex;
+            _currentStaticsFiles[i] = selectedStatics;
 
             if (_currentMapFiles[i] == null)
             {
@@ -435,10 +407,8 @@ namespace ClassicUO.Assets
             var fileidx = _currentIdxStaticsFiles[i];
             var staticfile = _currentStaticsFiles[i];
 
-            if (staticfile == null)
-                throw new InvalidDataException($"map{i}: static file is missing");
-            if (fileidx == null || fileidx.Length < (long)maxblockcount * staticidxblocksize)
-                throw new InvalidDataException($"map{i}: static index is missing or truncated");
+            if (fileidx == null || fileidx.Length < (long)maxblockcount * staticidxblocksize || staticfile == null)
+                Log.Warn($"map{i}: static data or index is missing or truncated");
             if (file is UOFileMul && file.Length < (long)maxblockcount * mapblocksize)
                 throw new InvalidDataException($"map{i}: map file is truncated");
             if (file is UOFileUop uopFile)
@@ -485,14 +455,15 @@ namespace ClassicUO.Assets
                 var staticPos = 0ul;
                 var staticCount = 0u;
 
-                fileidx.Seek(block * staticidxblocksize, SeekOrigin.Begin);
-
-                var st = fileidx.Read<StaidxBlock>();
-
-                if (st.Size > 0 && st.Position != 0xFFFF_FFFF)
+                if (fileidx != null && staticfile != null && (long)block * staticidxblocksize <= fileidx.Length - staticidxblocksize)
                 {
-                    staticPos = st.Position;
-                    staticCount = Math.Min(1024, (uint)(st.Size / staticblocksize));
+                    fileidx.Seek((long)block * staticidxblocksize, SeekOrigin.Begin);
+                    var st = fileidx.Read<StaidxBlock>();
+                    if (st.Size > 0 && st.Position != 0xFFFF_FFFF && st.Position < staticfile.Length)
+                    {
+                        staticPos = st.Position;
+                        staticCount = (uint)Math.Min(1024L, Math.Min((long)st.Size, staticfile.Length - st.Position) / staticblocksize);
+                    }
                 }
 
                 ref var data = ref BlockData[i][block];

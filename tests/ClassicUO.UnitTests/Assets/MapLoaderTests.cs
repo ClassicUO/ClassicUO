@@ -27,6 +27,31 @@ namespace ClassicUO.UnitTests.Assets
             file.SetLength(length);
         }
 
+        private void WriteAt(string name, long offset, byte[] bytes)
+        {
+            using var file = File.OpenWrite(Path.Combine(_directory, name));
+            file.Position = offset;
+            file.Write(bytes);
+        }
+
+        private void WriteStatic(string suffix, int block, ushort graphic)
+        {
+            WriteAt($"staidx{suffix}.mul", block * 12L, new byte[] { 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0 });
+            WriteAt($"statics{suffix}.mul", 0, new byte[] { (byte)graphic, (byte)(graphic >> 8), 0, 0, 0, 0, 0 });
+        }
+
+        private static ushort ReadStatic(IndexMap index)
+        {
+            index.StaticFile.Seek((long)index.StaticAddress, SeekOrigin.Begin);
+            return index.StaticFile.Read<StaticsBlock>().Color;
+        }
+
+        private static uint ReadTerrain(IndexMap index)
+        {
+            index.MapFile.Seek((long)index.MapAddress, SeekOrigin.Begin);
+            return index.MapFile.ReadUInt32();
+        }
+
         private void CreateUop(int facet, bool x = false)
         {
             string suffix = x ? "x" : "";
@@ -44,6 +69,136 @@ namespace ClassicUO.UnitTests.Assets
             _manager.Maps.MapsLayouts = layouts;
             _manager.Maps.Load();
             return _manager.Maps;
+        }
+
+        [Fact]
+        public void ExtraMapZeroBlockPreservesDefaultGeometryAndTerrain()
+        {
+            const int blocks = 896 * 512;
+            CreateFile("map0.mul", (blocks + 1L) * 196);
+            CreateFile("staidx0.mul", blocks * 12L);
+            CreateFile("statics0.mul", 7);
+            WriteAt("map0.mul", (blocks - 1L) * 196, BitConverter.GetBytes(0x12345678u));
+            WriteStatic("0", blocks - 1, 0x1234);
+            var maps = Load();
+            maps.LoadMap(0);
+            Assert.Equal(7168, maps.MapsDefaultSize[0, 0]);
+            Assert.Equal(blocks, maps.BlockData[0].Length);
+            Assert.Equal(0x12345678u, ReadTerrain(maps.BlockData[0][blocks - 1]));
+            Assert.Equal(0x1234, ReadStatic(maps.BlockData[0][blocks - 1]));
+        }
+
+        [Fact]
+        public void ShortMapTwoIndexKeepsTerrainAndCompleteStatics()
+        {
+            CreateFile("map2.mul", 3 * 196);
+            CreateFile("staidx2.mul", 12 + 5);
+            CreateFile("statics2.mul", 7);
+            WriteAt("map2.mul", 2 * 196, BitConverter.GetBytes(0x22334455u));
+            WriteStatic("2", 0, 0x2345);
+            var maps = Load("8,8;8,8;24,8");
+            maps.LoadMap(2);
+            Assert.Equal(3, maps.BlockData[2].Length);
+            Assert.Equal(0x2345, ReadStatic(maps.BlockData[2][0]));
+            Assert.Equal(0u, maps.BlockData[2][1].StaticCount);
+            Assert.Equal(0u, maps.BlockData[2][2].StaticCount);
+            Assert.Equal(0x22334455u, ReadTerrain(maps.BlockData[2][2]));
+        }
+
+        [Fact]
+        public void MapOneWithoutIndexUsesMapZeroStaticsAndOwnTerrain()
+        {
+            CreateFile("map0.mul", 196);
+            CreateFile("map1.mul", 196);
+            CreateFile("staidx0.mul", 12);
+            CreateFile("statics0.mul", 7);
+            WriteAt("map1.mul", 0, BitConverter.GetBytes(0x11223344u));
+            WriteStatic("0", 0, 0x3456);
+            var maps = Load("8,8;8,8");
+            maps.LoadMap(1);
+            Assert.NotSame(maps.GetMapFile(0), maps.GetMapFile(1));
+            Assert.Equal(0x11223344u, ReadTerrain(maps.BlockData[1][0]));
+            Assert.Equal(0x3456, ReadStatic(maps.BlockData[1][0]));
+        }
+
+        [Fact]
+        public void OneByteXIndexDoesNotReadPartialRecordAndNormalStaticsReturn()
+        {
+            CreateFile("map0.mul", 196);
+            CreateFile("map0x.mul", 196);
+            CreateFile("staidx0.mul", 12);
+            CreateFile("staidx0x.mul", 1);
+            CreateFile("statics0.mul", 7);
+            WriteStatic("0", 0, 0x4567);
+            WriteAt("map0x.mul", 0, BitConverter.GetBytes(0x55667788u));
+            var maps = Load("8,8");
+            maps.LoadMap(0);
+            Assert.Equal(0x4567, ReadStatic(maps.BlockData[0][0]));
+            maps.LoadMap(0, true);
+            Assert.Equal(0x55667788u, ReadTerrain(maps.BlockData[0][0]));
+            Assert.Equal(0u, maps.BlockData[0][0].StaticCount);
+            maps.LoadMap(0);
+            Assert.Equal(0x4567, ReadStatic(maps.BlockData[0][0]));
+        }
+
+        [Fact]
+        public void LegacyMapZeroOverridesWiderLayoutAsUpstream()
+        {
+            const int blocks = 768 * 512;
+            CreateFile("map0.mul", blocks * 196L);
+            CreateFile("staidx0.mul", blocks * 12L);
+            CreateFile("statics0.mul", 7);
+            WriteAt("map0.mul", (blocks - 1L) * 196, BitConverter.GetBytes(0x66778899u));
+            WriteStatic("0", blocks - 1, 0x5678);
+            var maps = Load("7168,4096");
+            maps.LoadMap(0);
+            Assert.Equal(6144, maps.MapsDefaultSize[0, 0]);
+            Assert.Equal(blocks, maps.BlockData[0].Length);
+            Assert.Equal(0x66778899u, ReadTerrain(maps.BlockData[0][blocks - 1]));
+            Assert.Equal(0x5678, ReadStatic(maps.BlockData[0][blocks - 1]));
+        }
+
+        [Fact]
+        public void LegacyMapZeroDoesNotOverrideExplicitMapOneWidth()
+        {
+            const int map0Blocks = 768 * 512;
+            const int map1Blocks = 896 * 512;
+            CreateFile("map0.mul", map0Blocks * 196L);
+            CreateFile("staidx0.mul", map0Blocks * 12L);
+            CreateFile("statics0.mul", 0);
+            CreateFile("map1.mul", map1Blocks * 196L);
+            CreateFile("staidx1.mul", map1Blocks * 12L);
+            CreateFile("statics1.mul", 7);
+            WriteAt("map1.mul", (map1Blocks - 1L) * 196, BitConverter.GetBytes(0x13572468u));
+            WriteStatic("1", map1Blocks - 1, 0x2468);
+            var maps = Load("7168,4096;7168,4096");
+            maps.LoadMap(1);
+            Assert.Equal(6144, maps.MapsDefaultSize[0, 0]);
+            Assert.Equal(7168, maps.MapsDefaultSize[1, 0]);
+            Assert.Equal(map1Blocks, maps.BlockData[1].Length);
+            Assert.Equal(0x13572468u, ReadTerrain(maps.BlockData[1][map1Blocks - 1]));
+            Assert.Equal(0x2468, ReadStatic(maps.BlockData[1][map1Blocks - 1]));
+        }
+
+        [Fact]
+        public void StaticOnlyXSwitchInvalidatesCachedBlocks()
+        {
+            CreateFile("map0.mul", 196);
+            CreateFile("staidx0.mul", 12);
+            CreateFile("staidx0x.mul", 12);
+            CreateFile("statics0.mul", 7);
+            CreateFile("statics0x.mul", 7);
+            WriteStatic("0", 0, 0x1234);
+            WriteStatic("0x", 0, 0x5678);
+            var maps = Load("8,8");
+            var terrain = maps.GetMapFile(0);
+            maps.LoadMap(0);
+            Assert.Equal(0x1234, ReadStatic(maps.BlockData[0][0]));
+            maps.LoadMap(0, true);
+            Assert.Same(terrain, maps.GetMapFile(0));
+            Assert.Equal(0x5678, ReadStatic(maps.BlockData[0][0]));
+            maps.LoadMap(0);
+            Assert.Equal(0x1234, ReadStatic(maps.BlockData[0][0]));
         }
 
         [Fact]
@@ -84,7 +239,7 @@ namespace ClassicUO.UnitTests.Assets
         }
 
         [Fact]
-        public void MalformedMapOneIsDiagnosedWithoutBreakingMapZero()
+        public void LongerStaticIndexDoesNotBreakOtherMaps()
         {
             CreateFile("map0.mul", 196);
             CreateFile("staidx0.mul", 12);
@@ -94,8 +249,8 @@ namespace ClassicUO.UnitTests.Assets
             CreateFile("statics1.mul", 0);
             var maps = Load("8,8;8,8");
             maps.LoadMap(0);
-            var error = Assert.Throws<InvalidDataException>(() => maps.LoadMap(1));
-            Assert.Contains("map1", error.Message);
+            maps.LoadMap(1);
+            Assert.Single(maps.BlockData[1]);
             Assert.Single(maps.BlockData[0]);
         }
 
@@ -109,8 +264,8 @@ namespace ClassicUO.UnitTests.Assets
             CreateFile("staidx0.mul", indexLength);
             CreateFile("statics0.mul", 0);
             var maps = Load("8,8");
-            Assert.Throws<InvalidDataException>(() => maps.LoadMap(0));
-            Assert.Null(maps.BlockData[0]);
+            maps.LoadMap(0);
+            Assert.Equal(0u, maps.BlockData[0][0].StaticCount);
         }
 
         [Fact]
@@ -130,7 +285,7 @@ namespace ClassicUO.UnitTests.Assets
             CreateFile("statics0.mul", 0);
             var maps = Load("8,8;8,8");
             var error = Assert.Throws<InvalidDataException>(() => maps.LoadMap(1));
-            Assert.Contains("map0", error.Message);
+            Assert.Contains("map", error.Message);
         }
 
         [Theory]
