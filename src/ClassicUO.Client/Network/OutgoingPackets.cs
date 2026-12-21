@@ -1293,16 +1293,7 @@ namespace ClassicUO.Network
                 writer.WriteUInt32BE(switches[i]);
             }
 
-            writer.WriteUInt32BE((uint) entries.Length);
-
-            for (int i = 0; i < entries.Length; ++i)
-            {
-                int len = Math.Min(239, entries[i].Item2.Length);
-
-                writer.WriteUInt16BE(entries[i].Item1);
-                writer.WriteUInt16BE((ushort) len);
-                writer.WriteUnicodeBE(entries[i].Item2, len);
-            }
+            WriteGumpEntries(ref writer, entries);
 
             if (length < 0)
             {
@@ -1316,6 +1307,20 @@ namespace ClassicUO.Network
 
             socket.Send(writer.BufferWritten);
             writer.Dispose();
+        }
+
+        internal static void WriteGumpEntries(ref StackDataWriter writer, Tuple<ushort, string>[] entries)
+        {
+            writer.WriteUInt32BE((uint) entries.Length);
+
+            for (int i = 0; i < entries.Length; ++i)
+            {
+                int len = entries[i].Item2.Length;
+
+                writer.WriteUInt16BE(entries[i].Item1);
+                writer.WriteUInt16BE((ushort) len);
+                writer.WriteUnicodeBE(entries[i].Item2, len);
+            }
         }
 
         public static void Send_VirtueGumpResponse(this NetClient socket, uint serial, uint code)
