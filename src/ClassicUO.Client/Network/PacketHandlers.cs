@@ -6934,6 +6934,10 @@ namespace ClassicUO.Network
                     }
 
                     gump.Add(textBox, page);
+                    if (entry.Equals("textentrylimited", StringComparison.OrdinalIgnoreCase))
+                    {
+                        GroupedTextBox.TryGroup(gump, page, gparams);
+                    }
                 }
                 else if (
                     string.Equals(entry, "tilepichue", StringComparison.InvariantCultureIgnoreCase) ||
