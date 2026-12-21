@@ -38,7 +38,39 @@ namespace ClassicUO.UnitTests.Game
         }
 
         [Theory]
+        [InlineData(true, "one\n\n   two\nthree\n")]
+        [InlineData(false, "one     two three ")]
+        public void PasteRespectsServerLineBreakMode(bool paragraphs, string expected)
+        {
+            Assert.Equal(expected, LongTextBox.NormalizeInput("one\r\n\r\n\ttwo\rthree\n", paragraphs));
+        }
+
+        [Fact]
+        public void ParagraphsFitOneFullLengthReplyAfterNormalization()
+        {
+            string text = LongTextBox.NormalizeInput("a\r\n\r\n" + new string('b', 4093), true);
+            var writer = new StackDataWriter(64);
+            try
+            {
+                NetClientExt.WriteGumpEntries(ref writer, [Tuple.Create((ushort)7, text)]);
+                var reader = new StackDataReader(writer.BufferWritten);
+                Assert.Equal(1u, reader.ReadUInt32BE());
+                Assert.Equal(7, reader.ReadUInt16BE());
+                Assert.Equal(4096, reader.ReadUInt16BE());
+                Assert.Equal("a\n\n" + new string('b', 4093), reader.ReadUnicodeBE(4096));
+                Assert.Equal(0, reader.Remaining);
+            }
+            finally
+            {
+                writer.Dispose();
+            }
+        }
+
+        [Theory]
         [InlineData("", false)]
+        [InlineData("longtextlines 4096", true)]
+        [InlineData("longtextlines 4096 1", true)]
+        [InlineData("longtextlines 4097", false)]
         [InlineData("longtext 1000", true)]
         [InlineData("longtext 1000 5", true)]
         [InlineData("longtext 1000 0", false)]

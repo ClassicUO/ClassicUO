@@ -23,6 +23,7 @@ namespace ClassicUO.Game.UI.Controls
 
         private readonly int _maxCharCount = -1;
         internal int EntryLimit => _maxCharCount;
+        protected bool PreserveLineBreaks { get; init; }
         private int _scrollY;
 
         public class BeforeTextChangedEventArgs : EventArgs
@@ -558,7 +559,8 @@ namespace ClassicUO.Game.UI.Controls
                     break;
 
                 case SDL.SDL_Keycode.SDLK_V when Keyboard.Ctrl && IsEditable:
-                    OnTextInput(StringHelper.GetClipboardText(Multiline));
+                    // Let paragraph fields normalize CR, LF and CRLF before counting characters.
+                    OnTextInput(PreserveLineBreaks ? SDL.SDL_GetClipboardText() : StringHelper.GetClipboardText(Multiline));
 
                     break;
 
@@ -714,7 +716,7 @@ namespace ClassicUO.Game.UI.Controls
                     {
                         if (Multiline && !PassEnterToParent)
                         {
-                            if (!_fromServer && !IsMaxCharReached(0))
+                            if (PreserveLineBreaks || (!_fromServer && !IsMaxCharReached(0)))
                             {
                                 OnTextInput("\n");
                             }
