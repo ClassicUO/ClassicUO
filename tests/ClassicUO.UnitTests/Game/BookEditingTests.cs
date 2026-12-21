@@ -1,0 +1,207 @@
+// SPDX-License-Identifier: BSD-2-Clause
+
+using ClassicUO.Game.UI.Gumps;
+using ClassicUO.IO;
+using ClassicUO.Network;
+using System.Collections.Generic;
+using Xunit;
+
+namespace ClassicUO.UnitTests.Game
+{
+    public class BookEditingTests
+    {
+        private static BookPages Blank(int pages)
+        {
+            var book = new BookPages(pages, _ => 6);
+            for (int p = 0; p < pages; p++)
+            {
+                book.Receive(p, []);
+            }
+            book.Refresh();
+            return book;
+        }
+
+        [Fact]
+        public void PasteWrapsWithoutChangingClipboardText()
+        {
+            var doc = Blank(2).Document;
+            string text = "one two three four five six seven eight";
+            Assert.True(doc.Replace(text + "\r\n\r\nlast\rline\tend"));
+            Assert.Equal(text + "\n\nlast\nline   end", doc.Text);
+            Assert.Equal(24, doc.Rows[0].End);
+            doc.Place(0, 156, false);
+            Assert.Equal(0, doc.CurrentRow);
+            Assert.Equal(doc.Rows[0].End, doc.Cursor);
+            doc.Move(doc.Cursor, false);
+            Assert.Equal(1, doc.CurrentRow);
+        }
+
+        [Fact]
+        public void ReplacementAndUndoAreAtomic()
+        {
+            var doc = new BookDocument(2, _ => 6);
+            Assert.True(doc.Replace("first\nlast"));
+            doc.Move(1, false);
+            doc.Move(4, true);
+            Assert.False(doc.Replace("x\ny"));
+            Assert.False(doc.Replace("😀"));
+            Assert.Equal(("first\nlast", 1, 4), (doc.Text, doc.Anchor, doc.Cursor));
+            Assert.True(doc.Replace("oo"));
+            Assert.Equal("foot\nlast", doc.Text);
+            doc.Undo(false);
+            Assert.Equal(("first\nlast", 1, 4), (doc.Text, doc.Anchor, doc.Cursor));
+            doc.Undo(true);
+            Assert.Equal("foot\nlast", doc.Text);
+        }
+
+        [Fact]
+        public void DirtyPagesAreIsolatedAndCleared()
+        {
+            var book = Blank(2);
+            var doc = book.Document;
+            Assert.True(doc.Replace("1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11"));
+            book.MarkEdited();
+            var sent = new Dictionary<int, string[]>();
+            book.Flush(sent.TryAdd);
+            Assert.Equal(8, sent[1].Length);
+            Assert.Equal("9", sent[2][0]);
+            Assert.Equal("11", sent[2][2]);
+            book.Receive(0, sent[1]);
+            book.Refresh();
+            Assert.Same(doc, book.Document);
+            doc.Move(0, true);
+            Assert.True(doc.Replace("A"));
+            Assert.Equal("A", doc.Text);
+            book.MarkEdited();
+            sent.Clear();
+            book.Flush(sent.TryAdd);
+            Assert.All(sent[2], row => Assert.Empty(row));
+            var other = Blank(2);
+            Assert.True(other.Document.Replace("B"));
+            Assert.Equal("B", other.Document.Text);
+            Assert.Equal("A", doc.Text);
+        }
+
+        [Fact]
+        public void PartialRefreshNeverWritesUnknownPagesOrOverwritesLocalWork()
+        {
+            var book = new BookPages(2, _ => 6);
+            book.Receive(1, ["last"]);
+            book.Refresh();
+            Assert.Null(book.Document);
+            book.Receive(0, []);
+            book.Refresh();
+            Assert.Equal(8, book.Document.RowAt(book.Document.Text.Length));
+            book.Document.Replace("first");
+            book.MarkEdited();
+            book.Receive(0, ["remote"]);
+            book.Refresh();
+            Assert.True(book.Conflict);
+            Assert.StartsWith("first", book.Document.Text);
+            book.Flush((_, _) => throw new System.Exception("Must not overwrite a conflicting page"));
+        }
+
+        [Fact]
+        public void BlankPageHitAndCapacityUseVisualRows()
+        {
+            var doc = Blank(3).Document;
+            doc.Place(23, 50, false);
+            Assert.Equal(23, doc.CurrentRow);
+            Assert.Empty(doc.Text);
+            Assert.True(doc.Replace(new string('x', 26)));
+            Assert.False(doc.Replace("X"));
+            Assert.Equal(23, doc.CurrentRow);
+            doc.Undo(false);
+            Assert.Empty(doc.Text);
+            Assert.Equal(23, doc.CurrentRow);
+        }
+
+        [Fact]
+        public void ExistingExtendedPagesAreNeverTruncated()
+        {
+            var book = new BookPages(1, _ => 6);
+            book.Receive(0, ["1", "", "", "", "", "", "", "", "9", "10"]);
+            book.Refresh();
+            Assert.Equal(10, book.Lines);
+            Assert.EndsWith("10", book.Document.Text);
+            book.Receive(0, ["1", "", "", "", "", "", "", "", "9", "10", "11"]);
+            book.Refresh();
+            Assert.Null(book.Document);
+            Assert.Equal("11", book.Original(0)[10]);
+        }
+
+        [Fact]
+        public void QueueFailureRetainsOnlyUnsentChanges()
+        {
+            var book = Blank(2);
+            book.Document.Replace("one\n2\n3\n4\n5\n6\n7\n8\nnine");
+            book.MarkEdited();
+            book.Flush((page, _) => page == 1);
+            Assert.True(book.Dirty);
+            var retry = new Dictionary<int, string[]>();
+            book.Flush(retry.TryAdd);
+            Assert.False(book.Dirty);
+            Assert.Single(retry);
+            Assert.Equal("nine", retry[2][0]);
+        }
+
+        [Fact]
+        public void PagePayloadRoundTripsThreeByteCharactersAndEmptyRows()
+        {
+            var writer = new StackDataWriter(16);
+            try
+            {
+                string[] lines = [new string('界', 11), "", new string('é', 79)];
+                NetClientExt.WriteBookPage(ref writer, 2, lines);
+                var reader = new StackDataReader(writer.BufferWritten);
+                var result = PacketHandlers.ReadBookPages(ref reader, reader.ReadUInt16BE(), 2, true);
+                Assert.Equal(1, Assert.Single(result).Index);
+                Assert.Equal(lines, result[0].Rows);
+            }
+            finally
+            {
+                writer.Dispose();
+            }
+        }
+
+        [Fact]
+        public void MalformedBatchCannotSpillIntoAnAdjacentPage()
+        {
+            byte[] data = [0, 1, 0, 1, 65, 0, 0, 2, 0, 1, 66];
+            var reader = new StackDataReader(data);
+            Assert.Null(PacketHandlers.ReadBookPages(ref reader, 2, 2, true));
+            data[1] = 0;
+            reader = new StackDataReader(data);
+            Assert.Null(PacketHandlers.ReadBookPages(ref reader, 1, 2, true));
+        }
+
+        [Fact]
+        public void TypingAndPasteProduceTheSamePagesAndSelection()
+        {
+            const string text = "One two three four five six seven eight nine.\n2\n3\n4\n5\n6\n7\n8\n9";
+            var typed = Blank(3).Document;
+            var pasted = Blank(3).Document;
+            foreach (char c in text)
+            {
+                Assert.True(typed.Replace(c.ToString()));
+            }
+            Assert.True(pasted.Replace(text));
+            Assert.Equal(typed.Rows, pasted.Rows);
+            Assert.Equal(typed.CurrentRow, pasted.CurrentRow);
+            typed.Move(4, true);
+            Assert.Equal(text[4..], typed.Text[typed.Start..typed.End]);
+            Assert.True(typed.Replace(""));
+            Assert.Equal("One ", typed.Text);
+            typed.Undo(false);
+            Assert.Equal(text, typed.Text);
+        }
+
+        [Fact]
+        public void HeaderLimitsCountEncodedBytes()
+        {
+            Assert.True(ModernBookGump.FitsHeader(new string('界', 10), 30, false));
+            Assert.False(ModernBookGump.FitsHeader(new string('界', 11), 30, false));
+            Assert.False(ModernBookGump.FitsHeader("界", 30, true));
+        }
+    }
+}

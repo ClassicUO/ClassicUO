@@ -2358,51 +2358,52 @@ namespace ClassicUO.Network
                 return;
             }
 
-            for (int i = 0; i < pageCnt; i++)
+            var pages = ReadBookPages(ref p, pageCnt, gump.BookPageCount, ModernBookGump.IsNewBook);
+            if (pages == null)
             {
-                int pageNum = p.ReadUInt16BE() - 1;
-                gump.KnownPages.Add(pageNum);
+                return;
+            }
+            foreach (var page in pages)
+            {
+                gump.Receive(page.Index, page.Rows);
+            }
+            gump.RefreshPages();
+        }
 
-                if (pageNum < gump.BookPageCount && pageNum >= 0)
-                {
-                    ushort lineCnt = p.ReadUInt16BE();
-
-                    for (int line = 0; line < lineCnt; line++)
-                    {
-                        int index = pageNum * ModernBookGump.MAX_BOOK_LINES + line;
-
-                        if (index < gump.BookLines.Length)
-                        {
-                            gump.BookLines[index] = ModernBookGump.IsNewBook
-                                ? p.ReadUTF8(true)
-                                : p.ReadASCII();
-                        }
-                        else
-                        {
-                            Log.Error(
-                                "BOOKGUMP: The server is sending a page number GREATER than the allowed number of pages in BOOK!"
-                            );
-                        }
-                    }
-
-                    if (lineCnt < ModernBookGump.MAX_BOOK_LINES)
-                    {
-                        for (int line = lineCnt; line < ModernBookGump.MAX_BOOK_LINES; line++)
-                        {
-                            gump.BookLines[pageNum * ModernBookGump.MAX_BOOK_LINES + line] =
-                                string.Empty;
-                        }
-                    }
-                }
-                else
-                {
-                    Log.Error(
-                        "BOOKGUMP: The server is sending a page number GREATER than the allowed number of pages in BOOK!"
-                    );
-                }
+        internal static (int Index, string[] Rows)[] ReadBookPages(
+            ref StackDataReader p, int pageCnt, int total, bool unicode)
+        {
+            if (pageCnt > total || pageCnt > p.Remaining / 4)
+            {
+                return null;
             }
 
-            gump.ServerSetBookText();
+            var pages = new (int Index, string[] Rows)[pageCnt];
+            for (int i = 0; i < pageCnt; i++)
+            {
+                if (p.Remaining < 4)
+                {
+                    return null;
+                }
+                int page = p.ReadUInt16BE() - 1;
+                int count = p.ReadUInt16BE();
+                if ((uint)page >= total || count > BookPages.MaxRows || count > p.Remaining)
+                {
+                    return null;
+                }
+                var rows = new string[count];
+                for (int line = 0; line < count; line++)
+                {
+                    if (p.Buffer.Slice(p.Position).IndexOf((byte)0) < 0)
+                    {
+                        return null;
+                    }
+                    rows[line] = unicode ? p.ReadUTF8(true) : p.ReadASCII();
+                }
+                pages[i] = (page, rows);
+            }
+
+            return pages;
         }
 
         private static void CharacterAnimation(World world, ref StackDataReader p)
@@ -3200,43 +3201,38 @@ namespace ClassicUO.Network
                 p.Skip(1);
             }
 
-            ModernBookGump bgump = UIManager.GetGump<ModernBookGump>(serial);
-
-            if (bgump == null || bgump.IsDisposed)
+            int count = p.ReadUInt16BE();
+            if (count == 0 || count > 1024)
             {
-                ushort page_count = p.ReadUInt16BE();
-                string title = oldpacket
-                    ? p.ReadUTF8(60, true)
-                    : p.ReadUTF8(p.ReadUInt16BE(), true);
-                string author = oldpacket
-                    ? p.ReadUTF8(30, true)
-                    : p.ReadUTF8(p.ReadUInt16BE(), true);
-
-                UIManager.Add(
-                    new ModernBookGump(world, serial, page_count, title, author, editable, oldpacket)
-                    {
-                        X = 100,
-                        Y = 100
-                    }
-                );
-
+                return;
+            }
+            int titleLength = oldpacket ? 60 : p.ReadUInt16BE();
+            if (p.Remaining < titleLength + (oldpacket ? 30 : 2))
+            {
+                return;
+            }
+            string title = oldpacket ? p.ReadASCII(60, true) : p.ReadUTF8(titleLength, true);
+            int authorLength = oldpacket ? 30 : p.ReadUInt16BE();
+            if (p.Remaining < authorLength)
+            {
+                return;
+            }
+            string author = oldpacket ? p.ReadASCII(30, true) : p.ReadUTF8(authorLength, true);
+            var book = UIManager.GetGump<ModernBookGump>(serial);
+            if (book == null || book.IsDisposed)
+            {
+                UIManager.Add(new ModernBookGump(world, serial, (ushort)count, title, author, editable, oldpacket)
+                {
+                    X = 100,
+                    Y = 100
+                });
                 NetClient.Socket.Send_BookPageDataRequest(serial, 1);
             }
             else
             {
-                p.Skip(2);
-                bgump.IsEditable = editable;
-                bgump.SetTitle(
-                    oldpacket ? p.ReadUTF8(60, true) : p.ReadUTF8(p.ReadUInt16BE(), true),
-                    editable
-                );
-                bgump.SetAuthor(
-                    oldpacket ? p.ReadUTF8(30, true) : p.ReadUTF8(p.ReadUInt16BE(), true),
-                    editable
-                );
-                bgump.UseNewHeader = !oldpacket;
-                bgump.SetInScreen();
-                bgump.BringOnTop();
+                book.RefreshHeader(count, title, author, editable, oldpacket);
+                book.SetInScreen();
+                book.BringOnTop();
             }
         }
 

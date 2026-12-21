@@ -217,20 +217,26 @@ namespace ClassicUO.Network
             Statistics.Update();
         }
 
-        public void Send(Span<byte> message, bool ignorePlugin = false, bool skipEncryption = false)
+        public void Send(Span<byte> message, bool ignorePlugin = false, bool skipEncryption = false) =>
+            TrySend(message, ignorePlugin, skipEncryption);
+
+        // Success means queued locally. The book protocol has no write acknowledgement.
+        internal bool TrySend(Span<byte> message, bool ignorePlugin = false, bool skipEncryption = false)
         {
             if (!IsConnected || message.IsEmpty)
             {
-                return;
+                return false;
             }
 
             if (!ignorePlugin && !Plugin.ProcessSendPacket(ref message))
             {
-                return;
+                return false;
             }
 
             if (message.IsEmpty)
-                return;
+            {
+                return false;
+            }
 
             PacketLogger.Default?.Log(message, true);
 
@@ -247,6 +253,7 @@ namespace ClassicUO.Network
 
             Statistics.TotalBytesSent += (uint)message.Length;
             Statistics.TotalPacketsSent++;
+            return true;
         }
 
         private void ProcessEncryption(Span<byte> buffer)
