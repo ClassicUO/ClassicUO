@@ -4722,14 +4722,32 @@ namespace ClassicUO.Network
                     break;
 
                 case 0xBEEF: // ClassicUO commands
-
-                    type = p.ReadUInt16BE();
-
+                    ClassicUOCommand(world, ref p);
                     break;
 
                 default:
                     Log.Warn($"Unhandled 0xBF - sub: {cmd.ToHex()}");
 
+                    break;
+            }
+        }
+
+        internal static void ClassicUOCommand(World world, ref StackDataReader p)
+        {
+            if (p.Remaining != 3)
+            {
+                return;
+            }
+
+            ushort command = p.ReadUInt16BE();
+            byte value = p.ReadUInt8();
+            switch (command)
+            {
+                case 0x5746 when value <= (byte)WinterFoliage.All: // WF: winter foliage
+                    world.WinterFoliage = (WinterFoliage)value;
+                    break;
+                case 0x4E42 when value <= 1: // NB: no autumn brambles
+                    world.SetNoAutumnBrambles(value == 1);
                     break;
             }
         }

@@ -469,9 +469,29 @@ namespace ClassicUO.Game.Scenes
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private static bool IsFoliageVisibleAtSeason(ref StaticTiles itemData, Season season)
+        internal static bool IsFoliageVisibleAtSeason(
+            ref StaticTiles itemData, ushort graphic, Season season, WinterFoliage foliage)
         {
-            return !(itemData.IsFoliage && !itemData.IsMultiMovable && season >= Season.Winter);
+            if (!itemData.IsFoliage || itemData.IsMultiMovable || season < Season.Winter)
+            {
+                return true;
+            }
+
+            // Desolation (including the death view) always uses the original visibility rules.
+            if (season != Season.Winter)
+            {
+                return false;
+            }
+
+            return foliage switch
+            {
+                WinterFoliage.Evergreens => graphic is
+                    0x0CD7 or 0x0CD9 or          // Cedar needles, including classic holiday trees
+                    >= 0x30A6 and <= 0x30AE or   // Tall pine canopy
+                    0xA604 or 0xA605,            // Snow-covered cedar needles
+                WinterFoliage.All => true,
+                _ => false
+            };
         }
 
         private bool HasSurfaceOverhead(Mobile mob)
@@ -945,7 +965,8 @@ namespace ClassicUO.Game.Scenes
                                 continue;
                             }
 
-                            if (!IsFoliageVisibleAtSeason(ref itemData, _world.Season))
+                            if (!IsFoliageVisibleAtSeason(
+                                ref itemData, staticc.OriginalGraphic, _world.Season, _world.WinterFoliage))
                             {
                                 continue;
                             }
@@ -1083,7 +1104,8 @@ namespace ClassicUO.Game.Scenes
                                 UpdateObjectHandles(item, useObjectHandles);
                             }
 
-                            if (!item.IsMulti && !IsFoliageVisibleAtSeason(ref itemData, _world.Season))
+                            if (!item.IsMulti && !IsFoliageVisibleAtSeason(
+                                ref itemData, item.Graphic, _world.Season, _world.WinterFoliage))
                             {
                                 continue;
                             }

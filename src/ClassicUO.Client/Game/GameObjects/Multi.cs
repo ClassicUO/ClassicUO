@@ -72,7 +72,7 @@ namespace ClassicUO.Game.GameObjects
 
         public override void UpdateGraphicBySeason()
         {
-            Graphic = SeasonManager.GetSeasonGraphic(World.Season, _originalGraphic);
+            Graphic = SeasonManager.GetSeasonGraphic(World.Season, _originalGraphic, World.NoAutumnBrambles);
             IsVegetation = StaticFilters.IsVegetation(Graphic);
         }
 

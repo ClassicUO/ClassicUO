@@ -145,13 +145,21 @@ namespace ClassicUO.Game.Managers
             }
         }
 
-        public static ushort GetSeasonGraphic(Season season, ushort graphic)
+        public static ushort GetSeasonGraphic(Season season, ushort graphic, bool noAutumnBrambles)
         {
             switch (season)
             {
                 case Season.Spring: return _springGraphic[graphic] == 0 ? graphic : _springGraphic[graphic];
                 case Season.Summer: return _summerGraphic[graphic] == 0 ? graphic : _summerGraphic[graphic];
-                case Season.Fall: return _fallGraphic[graphic] == 0 ? graphic : _fallGraphic[graphic];
+                case Season.Fall:
+                    ushort fall = _fallGraphic[graphic];
+                    // Only replace seasonal substitutions. Actual brambles on the map stay intact.
+                    if (noAutumnBrambles && graphic is not (0x0D3F or 0x0D40) && fall is 0x0D3F or 0x0D40)
+                    {
+                        goto case Season.Summer;
+                    }
+
+                    return fall == 0 ? graphic : fall;
                 case Season.Winter: return _winterGraphic[graphic] == 0 ? graphic : _winterGraphic[graphic];
                 case Season.Desolation: return _desolationGraphic[graphic] == 0 ? graphic : _desolationGraphic[graphic];
             }

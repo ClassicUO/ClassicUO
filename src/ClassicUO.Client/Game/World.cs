@@ -112,6 +112,8 @@ namespace ClassicUO.Game
 
         public Season Season { get; private set; } = Season.Summer;
         public Season OldSeason { get; set; } = Season.Summer;
+        public WinterFoliage WinterFoliage { get; set; }
+        public bool NoAutumnBrambles { get; private set; }
 
         public int OldMusicIndex { get; set; }
 
@@ -215,12 +217,44 @@ namespace ClassicUO.Game
             Log.Trace($"Player [0x{serial:X8}] created");
         }
 
+        public void SetNoAutumnBrambles(bool enabled)
+        {
+            if (NoAutumnBrambles == enabled)
+            {
+                return;
+            }
+
+            NoAutumnBrambles = enabled;
+            if (Season == Season.Fall && Map != null)
+            {
+                RefreshSeasonGraphics(true);
+            }
+        }
+
         public void ChangeSeason(Season season, int music)
         {
+            bool seasonChanged = Season != season;
             Season = season;
+            RefreshSeasonGraphics(seasonChanged);
 
+            //TODO(deccer): refactor this out into _audioPlayer.PlayMusic(...)
+            UOMusic currentMusic = Client.Game.Audio.GetCurrentMusic();
+            if (currentMusic == null || currentMusic.Index == Client.Game.Audio.LoginMusicIndex)
+            {
+                Client.Game.Audio.PlayMusic(music, false);
+            }
+        }
+
+        private void RefreshSeasonGraphics(bool invalidateMeshes)
+        {
             foreach (Chunk chunk in Map.GetUsedChunks())
             {
+                // Seasonal art changes in place, so the usual add/remove hooks never dirty the mesh.
+                if (invalidateMeshes && chunk != null)
+                {
+                    chunk.Mesh.IsDirty = true;
+                }
+
                 for (int x = 0; x < 8; x++)
                 {
                     for (int y = 0; y < 8; y++)
@@ -233,12 +267,6 @@ namespace ClassicUO.Game
                 }
             }
 
-            //TODO(deccer): refactor this out into _audioPlayer.PlayMusic(...)
-            UOMusic currentMusic = Client.Game.Audio.GetCurrentMusic();
-            if (currentMusic == null || currentMusic.Index == Client.Game.Audio.LoginMusicIndex)
-            {
-                Client.Game.Audio.PlayMusic(music, false);
-            }
         }
 
 
@@ -812,6 +840,8 @@ namespace ClassicUO.Game
 
             Season = Season.Summer;
             OldSeason = Season.Summer;
+            WinterFoliage = WinterFoliage.Default;
+            NoAutumnBrambles = false;
 
             Journal.Clear();
             WorldTextManager.Clear();

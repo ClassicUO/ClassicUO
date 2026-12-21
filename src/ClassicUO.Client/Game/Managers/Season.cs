@@ -2,6 +2,13 @@
 
 namespace ClassicUO.Game.Managers
 {
+    internal enum WinterFoliage
+    {
+        Default,
+        Evergreens,
+        All
+    }
+
     internal enum Season
     {
         Spring,
