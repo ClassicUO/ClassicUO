@@ -149,6 +149,10 @@ namespace ClassicUO.Game.UI.Gumps
 
                             break;
 
+                        case GroupedTextBox group:
+                            group.AppendEntries(entries);
+                            break;
+
                         case StbTextBox textBox:
                             entries.Add(new Tuple<ushort, string>((ushort) textBox.LocalSerial, textBox.Text));
 

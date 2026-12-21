@@ -22,6 +22,8 @@ namespace ClassicUO.Game.UI.Controls
         private readonly FontStyle _fontStyle;
 
         private readonly int _maxCharCount = -1;
+        internal int EntryLimit => _maxCharCount;
+        private int _scrollY;
 
         public class BeforeTextChangedEventArgs : EventArgs
         {
@@ -271,7 +273,7 @@ namespace ClassicUO.Game.UI.Controls
             TextEditRow r = _rendererText.GetLayoutRow(startIndex);
 
             int sx = ScreenCoordinateX;
-            int sy = ScreenCoordinateY;
+            int sy = ScreenCoordinateY - _scrollY;
 
             r.x0 += sx;
             r.x1 += sx;
@@ -329,6 +331,12 @@ namespace ClassicUO.Game.UI.Controls
         protected void UpdateCaretScreenPosition()
         {
             _caretScreenPosition = _rendererText.GetCaretPosition(Stb.CursorIndex);
+            if (Multiline && _fromServer && Height > 0)
+            {
+                int bottom = _caretScreenPosition.Y + _rendererCaret.Height;
+                int maxScroll = Math.Max(0, Math.Max(bottom, _rendererText.Height) - Height);
+                _scrollY = Math.Clamp(Math.Max(_scrollY, bottom - Height), 0, Math.Max(0, Math.Min(_caretScreenPosition.Y, maxScroll)));
+            }
         }
 
         private ControlKeys ApplyShiftIfNecessary(ControlKeys k)
@@ -896,9 +904,9 @@ namespace ClassicUO.Game.UI.Controls
                         RenderLists childRenderLists = new();
                         base.AddToRenderLists(childRenderLists, x, y, ref layerDepth);
                         childRenderLists.DrawRenderLists(batcher, sbyte.MaxValue);
-                        DrawSelection(batcher, x, y, layerDepth);
-                        _rendererText.Draw(batcher, x, y, layerDepth);
-                        DrawCaret(batcher, x, y, layerDepth);
+                        DrawSelection(batcher, x, y - _scrollY, layerDepth);
+                        _rendererText.Draw(batcher, x, y - _scrollY, layerDepth);
+                        DrawCaret(batcher, x, y - _scrollY, layerDepth);
 
                         batcher.ClipEnd();
                     }
