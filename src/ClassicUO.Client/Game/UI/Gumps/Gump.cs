@@ -149,15 +149,27 @@ namespace ClassicUO.Game.UI.Gumps
 
                             break;
 
-                        case GroupedTextBox group:
-                            group.AppendEntries(entries);
-                            break;
-
                         case StbTextBox textBox:
-                            entries.Add(new Tuple<ushort, string>((ushort) textBox.LocalSerial, textBox.Text));
-
+                            string text = textBox.Text ?? string.Empty;
+                            if (textBox is not LongTextBox && text.Length > 239)
+                            {
+                                text = text.Substring(0, 239);
+                            }
+                            entries.Add(Tuple.Create((ushort)textBox.LocalSerial, text));
                             break;
                     }
+                }
+
+                // 0xB1 uses a 16-bit byte length, including its header and both counts.
+                long length = 23 + switches.Count * 4L;
+                foreach (var entry in entries)
+                {
+                    length += 4 + entry.Item2.Length * 2L;
+                }
+                if (length > ushort.MaxValue)
+                {
+                    GameActions.Print(World, "Response too long. Shorten the text before submitting.");
+                    return;
                 }
 
                 GameActions.ReplyGump

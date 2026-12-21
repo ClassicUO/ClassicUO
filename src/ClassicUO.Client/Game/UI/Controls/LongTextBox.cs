@@ -8,37 +8,40 @@ using System.Text;
 
 namespace ClassicUO.Game.UI.Controls
 {
-    // Optional suffix on the last textentrylimited: "group <count>".
-    // Older clients still see ordinary fields. The reply always uses their original
-    // IDs and lengths so no server needs to relax its per-entry packet limit.
-    internal sealed class GroupedTextBox : StbTextBox
+    // A server can append "longtext <limit> [fallback count]" to textentrylimited.
+    // Reply once under the marked control's ID, even when several fallback controls
+    // were supplied for older clients. Ordinary entries keep their legacy limit.
+    internal sealed class LongTextBox : StbTextBox
     {
-        private readonly int _count;
-        private readonly int _size;
         private readonly Gump _gump;
 
-        private GroupedTextBox(Gump gump, StbTextBox first, int height, int size, int count, string text)
-            : base(1, size * count, first.Width, true, FontStyle.BlackBorder, first.Hue)
+        private LongTextBox(Gump gump, StbTextBox first, int height, int limit, uint id, string text)
+            : base(1, limit, first.Width, true, FontStyle.BlackBorder, first.Hue)
         {
             _gump = gump;
-            _size = size;
-            _count = count;
             X = first.X;
             Y = first.Y;
             Width = first.Width;
             Height = height;
-            LocalSerial = first.LocalSerial;
+            LocalSerial = id;
             IsFromServer = _fromServer = true;
             Multiline = true;
             SetText(text);
         }
 
-        public static void TryGroup(Gump gump, int page, List<string> parts)
+        internal static bool TryGetLimits(List<string> parts, out int limit, out int count)
         {
-            if (parts.Count != 11 || parts[9] != "group" ||
-                !int.TryParse(parts[10], out int count) || count is < 2 or > 16 ||
-                !int.TryParse(parts[8], out int size) || size is < 1 or > 239 ||
-                gump.Children.Count < count)
+            limit = 0;
+            count = 1;
+            return parts.Count is 11 or 12 && parts[9] == "longtext" &&
+                int.TryParse(parts[10], out limit) && limit is >= 240 and <= 4096 &&
+                (parts.Count == 11 || int.TryParse(parts[11], out count) && count is >= 1 and <= 16);
+        }
+
+        public static void TryEnable(Gump gump, int page, List<string> parts)
+        {
+            if (!TryGetLimits(parts, out int limit, out int count) || gump.Children.Count < count ||
+                !int.TryParse(parts[8], out int size) || size < 1 || size > (count == 1 ? limit : 239))
             {
                 return;
             }
@@ -54,7 +57,7 @@ namespace ClassicUO.Game.UI.Controls
             int height = 0;
             for (int i = 0; i < count; i++)
             {
-                if (gump.Children[index + i] is not StbTextBox box || box is GroupedTextBox ||
+                if (gump.Children[index + i] is not StbTextBox box || box is LongTextBox ||
                     box.Page != page || box.LocalSerial != first.LocalSerial + i ||
                     box.EntryLimit != size || box.X != first.X || box.Width != first.Width ||
                     box.Y < (long)first.Y + height || box.Height < 1 ||
@@ -67,7 +70,11 @@ namespace ClassicUO.Game.UI.Controls
                 focused |= box.HasKeyboardFocus;
             }
 
-            var editor = new GroupedTextBox(gump, first, height, size, count, text.ToString());
+            if (text.Length > limit)
+            {
+                return;
+            }
+            var editor = new LongTextBox(gump, first, height, limit, gump.Children[^1].LocalSerial, text.ToString());
             for (int i = 0; i < count; i++)
             {
                 var child = gump.Children[index];
@@ -104,19 +111,6 @@ namespace ClassicUO.Game.UI.Controls
                 }
             }
             base.OnTextInput(value);
-        }
-
-        public void AppendEntries(List<Tuple<ushort, string>> entries) =>
-            Split(entries, (ushort)LocalSerial, _size, _count, Text);
-
-        internal static void Split(List<Tuple<ushort, string>> entries, ushort first, int size, int count, string value)
-        {
-            for (int i = 0; i < count; i++)
-            {
-                int start = i * size;
-                string part = start >= value.Length ? "" : value.Substring(start, Math.Min(size, value.Length - start));
-                entries.Add(Tuple.Create((ushort)(first + i), part));
-            }
         }
     }
 }
