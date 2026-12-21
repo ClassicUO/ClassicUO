@@ -9,6 +9,7 @@ using System.Text;
 namespace ClassicUO.Game.UI.Controls
 {
     // A server can append "longtext <limit> [fallback count]" to textentrylimited.
+    // Use "longtextlines" only when the server accepts LF in this field.
     // Reply once under the marked control's ID, even when several fallback controls
     // were supplied for older clients. Ordinary entries keep their legacy limit.
     internal sealed class LongTextBox : StbTextBox
@@ -33,7 +34,7 @@ namespace ClassicUO.Game.UI.Controls
         {
             limit = 0;
             count = 1;
-            return parts.Count is 11 or 12 && parts[9] == "longtext" &&
+            return parts.Count is 11 or 12 && (parts[9] is "longtext" or "longtextlines") &&
                 int.TryParse(parts[10], out limit) && limit is >= 240 and <= 4096 &&
                 (parts.Count == 11 || int.TryParse(parts[11], out count) && count is >= 1 and <= 16);
         }
@@ -74,7 +75,10 @@ namespace ClassicUO.Game.UI.Controls
             {
                 return;
             }
-            var editor = new LongTextBox(gump, first, height, limit, gump.Children[^1].LocalSerial, text.ToString());
+            var editor = new LongTextBox(gump, first, height, limit, gump.Children[^1].LocalSerial, text.ToString())
+            {
+                PreserveLineBreaks = parts[9] == "longtextlines"
+            };
             for (int i = 0; i < count; i++)
             {
                 var child = gump.Children[index];
@@ -88,15 +92,16 @@ namespace ClassicUO.Game.UI.Controls
             }
         }
 
+        internal static string NormalizeInput(string value, bool preserveLineBreaks) =>
+            value.ReplaceLineEndings(preserveLineBreaks ? "\n" : " ").Replace("\t", "   ");
+
         protected override void OnTextInput(string value)
         {
             if (string.IsNullOrEmpty(value))
             {
                 return;
             }
-            // Standard gump replies carry printable text. Wrap visually without
-            // introducing breaks or dropping words when pasting paragraphs.
-            value = value.ReplaceLineEndings(" ").Replace("\t", "   ");
+            value = NormalizeInput(value, PreserveLineBreaks);
             if (value.Length > EntryLimit - Length + Math.Abs(SelectionEnd - SelectionStart))
             {
                 GameActions.Print(_gump.World, $"Edit cancelled. This field allows {EntryLimit} characters.");
@@ -104,6 +109,10 @@ namespace ClassicUO.Game.UI.Controls
             }
             foreach (char c in value)
             {
+                if (PreserveLineBreaks && c == '\n')
+                {
+                    continue;
+                }
                 if (char.IsControl(c) || char.IsSurrogate(c) || _rendererText.GetCharWidth(c) <= 0)
                 {
                     GameActions.Print(_gump.World, "Edit cancelled. Unsupported character.");
