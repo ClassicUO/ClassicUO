@@ -145,7 +145,68 @@ namespace ClassicUO.Game.Managers
             }
         }
 
-        public static ushort GetSeasonGraphic(Season season, ushort graphic)
+        public static ushort GetSeasonGraphic(Season season, ushort graphic, bool seasonalGraphics)
+        {
+            ushort normal = GetDefaultGraphic(season, graphic);
+            if (!seasonalGraphics)
+            {
+                return normal;
+            }
+
+            ushort alternate = GetSeasonalVariant(season, graphic, normal);
+            if (alternate == normal || alternate == graphic)
+            {
+                return alternate;
+            }
+
+            // Older installations may lack the alternate art. Keep the original tree
+            // when a bramble would make an impassable tile look walkable.
+            var files = Client.Game.UO.FileManager;
+            var tiles = files.TileData.StaticData;
+            if (alternate >= tiles.Length || tiles[alternate].IsImpassable != tiles[graphic].IsImpassable ||
+                files.Arts.File.GetValidRefEntry(ArtLoader.MAX_LAND_DATA_INDEX_COUNT + alternate).Length <= 0)
+            {
+                return graphic == 0x0C9E ? graphic : normal;
+            }
+
+            return alternate;
+        }
+
+        internal static ushort GetSeasonalVariant(Season season, ushort graphic, ushort normal)
+        {
+            // Respect custom mappings in seasons.txt.
+            if (season == Season.Winter && graphic == normal)
+            {
+                return graphic switch
+                {
+                    0x0CD7 => 0xA604,
+                    0x0CD9 => 0xA605,
+                    _ => normal
+                };
+            }
+
+            if (season != Season.Fall)
+            {
+                return normal;
+            }
+
+            return (graphic, normal) switch
+            {
+                (0x0C9E, 0x0D3F) => 0xA65C, // O'hii
+                (0x0CE9, 0x0D3F) or (0x0CEA, 0x0D40) => graphic, // saplings
+                (0x0CCE, 0x0CCF) => 0xA65D,
+                (0x0CD1, 0x0CD2) => 0xA65E,
+                (0x0CD4, 0x0CD5) => 0xA65F,
+                (0x0CDB, 0x0CDC) => 0xA660,
+                (0x0CDE, 0x0CDF) => 0xA661,
+                (0x0CE1, 0x0CE2) => 0xA662,
+                (0x0CE4, 0x0CE5) => 0xA663,
+                (0x0CE7, 0x0CE8) => 0xA664,
+                _ => normal
+            };
+        }
+
+        private static ushort GetDefaultGraphic(Season season, ushort graphic)
         {
             switch (season)
             {
