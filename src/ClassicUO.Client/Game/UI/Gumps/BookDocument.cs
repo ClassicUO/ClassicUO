@@ -214,7 +214,9 @@ namespace ClassicUO.Game.UI.Gumps
                     {
                         return false;
                     }
-                    if (width + glyph > Width || i - start == MaxLineLength)
+                    // Keep trailing spaces on the original row even past the margin.
+                    // The next word still wraps and the wire length limit still applies.
+                    if ((c != ' ' && width + glyph > Width) || i - start == MaxLineLength)
                     {
                         int next = space >= start ? space + 1 : i;
                         _scratch.Add(new Row(start, next - start));

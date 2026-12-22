@@ -3186,6 +3186,28 @@ namespace ClassicUO.Network
             }
         }
 
+        internal static bool ReadBookFields(ref StackDataReader p, bool legacy, out string title, out string author)
+        {
+            title = author = string.Empty;
+            if (p.Remaining < (legacy ? 90 : 4))
+            {
+                return false;
+            }
+            int titleLength = legacy ? 60 : p.ReadUInt16BE();
+            if (p.Remaining < titleLength + (legacy ? 30 : 2))
+            {
+                return false;
+            }
+            title = p.ReadUTF8(titleLength, true);
+            int authorLength = legacy ? 30 : p.ReadUInt16BE();
+            if (p.Remaining < authorLength)
+            {
+                return false;
+            }
+            author = p.ReadUTF8(authorLength, true);
+            return true;
+        }
+
         private static void OpenBook(World world, ref StackDataReader p)
         {
             uint serial = p.ReadUInt32BE();
@@ -3206,18 +3228,10 @@ namespace ClassicUO.Network
             {
                 return;
             }
-            int titleLength = oldpacket ? 60 : p.ReadUInt16BE();
-            if (p.Remaining < titleLength + (oldpacket ? 30 : 2))
+            if (!ReadBookFields(ref p, oldpacket, out string title, out string author))
             {
                 return;
             }
-            string title = oldpacket ? p.ReadASCII(60, true) : p.ReadUTF8(titleLength, true);
-            int authorLength = oldpacket ? 30 : p.ReadUInt16BE();
-            if (p.Remaining < authorLength)
-            {
-                return;
-            }
-            string author = oldpacket ? p.ReadASCII(30, true) : p.ReadUTF8(authorLength, true);
             var book = UIManager.GetGump<ModernBookGump>(serial);
             if (book == null || book.IsDisposed)
             {
