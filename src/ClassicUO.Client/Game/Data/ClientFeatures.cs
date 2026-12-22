@@ -23,7 +23,8 @@ namespace ClassicUO.Game.Data
         CLF_7_CHARACTER_SLOT = 0x1000,
         CLF_UNKNOWN_3 = 0x2000,
         CLF_NEW_MOVEMENT_SYSTEM = 0x4000,
-        CLF_UNLOCK_FELUCCA_AREAS = 0x8000
+        CLF_UNLOCK_FELUCCA_AREAS = 0x8000,
+        CLF_SEASONAL_GRAPHICS = 0x10000
     }
 
     internal class ClientFeatures
@@ -31,6 +32,7 @@ namespace ClassicUO.Game.Data
         public CharacterListFlags Flags { get; private set; }
 
         public bool TooltipsEnabled { get; private set; } = true;
+        public bool SeasonalGraphics => (Flags & CharacterListFlags.CLF_SEASONAL_GRAPHICS) != 0;
         public bool PopupEnabled { get; private set; }
         public bool PaperdollBooks { get; private set; }
         public uint MaxChars { get; private set; } = 5;
