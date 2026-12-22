@@ -14,7 +14,7 @@ namespace ClassicUO.UnitTests.Game
         public void CharacterListBitDoesNotReplaceExistingFlags()
         {
             var features = new ClientFeatures();
-            const CharacterListFlags original = CharacterListFlags.CLF_ELVEN_RACE | CharacterListFlags.CLF_CONTEXT_MENU;
+            const CharacterListFlags original = CharacterListFlags.CLF_SAMURAI_NINJA | CharacterListFlags.CLF_ELVEN_RACE | CharacterListFlags.CLF_CONTEXT_MENU;
             features.SetFlags(original | (CharacterListFlags)0x10000);
             Assert.True(features.SeasonalGraphics);
             Assert.True(features.PopupEnabled);
@@ -33,7 +33,7 @@ namespace ClassicUO.UnitTests.Game
         [InlineData(Season.Winter, 0x0CD7, 0x0CD7, 0xA604)]
         [InlineData(Season.Winter, 0x0CD9, 0x0CD9, 0xA605)]
         [InlineData(Season.Desolation, 0x0CEA, 0x0D3F, 0x0D3F)]
-        public void OnlyDefaultSeasonalMappingsChange(object season, ushort graphic, ushort normal, ushort expected)
+        public void ResolvesSeasonalGraphics(object season, ushort graphic, ushort normal, ushort expected)
         {
             Assert.Equal(expected, SeasonManager.GetSeasonalVariant((Season)season, graphic, normal));
         }
