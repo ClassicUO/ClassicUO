@@ -174,36 +174,22 @@ namespace ClassicUO.Game.Managers
 
         internal static ushort GetSeasonalVariant(Season season, ushort graphic, ushort normal)
         {
-            // Respect custom mappings in seasons.txt.
-            if (season == Season.Winter && graphic == normal)
+            if (season == Season.Fall)
             {
-                return graphic switch
+                // Keep saplings and avoid overwriting custom O'hii replacements.
+                if ((graphic, normal) is (0x0CE9, 0x0D3F) or (0x0CEA, 0x0D40))
                 {
-                    0x0CD7 => 0xA604,
-                    0x0CD9 => 0xA605,
-                    _ => normal
-                };
+                    return graphic;
+                }
+
+                if (graphic == 0x0C9E && normal != 0x0D3F)
+                {
+                    return normal;
+                }
             }
 
-            if (season != Season.Fall)
-            {
-                return normal;
-            }
-
-            return (graphic, normal) switch
-            {
-                (0x0C9E, 0x0D3F) => 0xA65C, // O'hii
-                (0x0CE9, 0x0D3F) or (0x0CEA, 0x0D40) => graphic, // saplings
-                (0x0CCE, 0x0CCF) => 0xA65D,
-                (0x0CD1, 0x0CD2) => 0xA65E,
-                (0x0CD4, 0x0CD5) => 0xA65F,
-                (0x0CDB, 0x0CDC) => 0xA660,
-                (0x0CDE, 0x0CDF) => 0xA661,
-                (0x0CE1, 0x0CE2) => 0xA662,
-                (0x0CE4, 0x0CE5) => 0xA663,
-                (0x0CE7, 0x0CE8) => 0xA664,
-                _ => normal
-            };
+            ushort variant = NewLegacySeason.GetGraphic(season, graphic);
+            return variant == 0 ? normal : variant;
         }
 
         private static ushort GetDefaultGraphic(Season season, ushort graphic)

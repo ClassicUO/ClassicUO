@@ -80,7 +80,8 @@ namespace ClassicUO.Game
                     continue;
                 }
 
-                ushort graphicHelper = obj.Graphic;
+                // Collision follows the map static even when seasonal art changes its appearance.
+                ushort graphicHelper = obj is Static mapStatic ? mapStatic.OriginalGraphic : obj.Graphic;
 
                 switch (obj)
                 {
@@ -203,7 +204,7 @@ namespace ClassicUO.Game
 
                             if (!(obj is Mobile))
                             {
-                                var graphic = obj is Item it && it.IsMulti ? it.MultiGraphic : obj.Graphic;
+                                var graphic = obj is Item it && it.IsMulti ? it.MultiGraphic : graphicHelper;
                                 ref StaticTiles itemdata = ref Client.Game.UO.FileManager.TileData.StaticData[graphic];
 
                                 if (stepState == (int) PATH_STEP_STATE.PSS_ON_SEA_HORSE)
