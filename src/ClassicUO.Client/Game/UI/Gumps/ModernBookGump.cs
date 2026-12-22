@@ -246,9 +246,14 @@ namespace ClassicUO.Game.UI.Gumps
                 UIManager.SystemChat?.TextBoxControl?.SetKeyboardFocus();
             }
 
-            for (int i = Math.Max(0, LeftPage); i <= LeftPage + 1 && i < BookPageCount; i++)
+            RequestVisiblePages();
+        }
+
+        internal void RequestVisiblePages()
+        {
+            for (int i = LeftPage; i <= LeftPage + 1; i++)
             {
-                if (!_pages.Known(i))
+                if (_pages.NeedsRequest(i, IsEditable))
                 {
                     NetClient.Socket.Send_BookPageDataRequest(LocalSerial, (ushort)(i + 1));
                 }
