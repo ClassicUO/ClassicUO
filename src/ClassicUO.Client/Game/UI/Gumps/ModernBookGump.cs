@@ -274,7 +274,7 @@ namespace ClassicUO.Game.UI.Gumps
             if (_headerDirty)
             {
                 string title = _titleTextBox.Text, author = _authorTextBox.Text;
-                if (FitsHeader(title, 60, _oldPacket) && FitsHeader(author, 30, _oldPacket))
+                if (FitsHeader(title, 60) && FitsHeader(author, 30))
                 {
                     bool queued = _oldPacket
                         ? NetClient.Socket.Send_BookHeaderChanged_Old(LocalSerial, title, author)
@@ -294,9 +294,8 @@ namespace ClassicUO.Game.UI.Gumps
             }
         }
 
-        internal static bool FitsHeader(string value, int limit, bool legacy) =>
-            legacy ? value.Length <= limit && value.AsSpan().IndexOfAnyExceptInRange(' ', '~') < 0
-                : Encoding.UTF8.GetByteCount(value) <= limit;
+        internal static bool FitsHeader(string value, int limit) =>
+            Encoding.UTF8.GetByteCount(value) <= limit && !value.AsSpan().ContainsAny('\0', '\r', '\n');
 
         private sealed class HeaderBox : StbTextBox
         {
@@ -321,7 +320,7 @@ namespace ClassicUO.Game.UI.Gumps
                 {
                     start = end = CaretIndex;
                 }
-                if (!FitsHeader(string.Concat(Text.AsSpan(0, start), value, Text.AsSpan(end)), _limit, _book._oldPacket))
+                if (!FitsHeader(string.Concat(Text.AsSpan(0, start), value, Text.AsSpan(end)), _limit))
                 {
                     _book.Notify("The title or author exceeds the book's encoding limit.");
                     return;
@@ -647,7 +646,7 @@ namespace ClassicUO.Game.UI.Gumps
 
             public void DrawPage(UltimaBatcher2D batcher, int page, int x, int y, float depth)
             {
-                if (page < 0 || page >= _book.BookPageCount || !_book._pages.Known(page))
+                if (page < 0 || page >= _book.BookPageCount || (Doc == null && !_book._pages.Known(page)))
                 {
                     return;
                 }

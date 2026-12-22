@@ -88,7 +88,7 @@ namespace ClassicUO.UnitTests.Game
             var book = new BookPages(2, _ => 6);
             book.Receive(1, ["last"]);
             book.Refresh();
-            Assert.Null(book.Document);
+            Assert.Equal(new string('\n', 8) + "last", book.Document.Text);
             book.Receive(0, []);
             book.Refresh();
             Assert.Equal(8, book.Document.RowAt(book.Document.Text.Length));
@@ -114,6 +114,21 @@ namespace ClassicUO.UnitTests.Game
             doc.Undo(false);
             Assert.Empty(doc.Text);
             Assert.Equal(23, doc.CurrentRow);
+        }
+
+        [Fact]
+        public void ExplicitBlankTenRowPageStillIdentifiesExtendedLayout()
+        {
+            var book = new BookPages(64, _ => 6);
+            book.Receive(4, ["", "", "", "", "", "", "", "", "", ""]);
+            book.Refresh();
+            Assert.Equal(10, book.Lines);
+            book.Document.Place(9, 0, false);
+            Assert.True(book.Document.Replace("bottom"));
+            book.MarkEdited();
+            var sent = new Dictionary<int, string[]>();
+            book.Flush(sent.TryAdd);
+            Assert.Equal("bottom", Assert.Single(sent).Value[9]);
         }
 
         [Fact]
@@ -197,11 +212,161 @@ namespace ClassicUO.UnitTests.Game
         }
 
         [Fact]
-        public void HeaderLimitsCountEncodedBytes()
+        public void HeaderOnlyBookCanBeEditedWithoutReceivingAnyPages()
         {
-            Assert.True(ModernBookGump.FitsHeader(new string('界', 10), 30, false));
-            Assert.False(ModernBookGump.FitsHeader(new string('界', 11), 30, false));
-            Assert.False(ModernBookGump.FitsHeader("界", 30, true));
+            var book = new BookPages(64, _ => 6);
+            Assert.Empty(book.Document.Text);
+            book.Document.Place(63 * 8, 0, false);
+            Assert.True(book.Document.Replace("last page"));
+            book.MarkEdited();
+            book.Receive(0, []);
+            book.Refresh();
+            Assert.False(book.Conflict);
+            var sent = new Dictionary<int, string[]>();
+            book.Flush(sent.TryAdd);
+            Assert.Equal(64, Assert.Single(sent).Key);
+            Assert.Equal("last page", sent[64][0]);
+            book.Flush((_, _) => throw new System.Exception("Repeated a clean page"));
+            book.Document.Undo(false);
+            book.MarkEdited();
+            sent.Clear();
+            book.Flush(sent.TryAdd);
+            Assert.Equal(64, Assert.Single(sent).Key);
+            Assert.All(sent[64], Assert.Empty);
+        }
+
+        [Fact]
+        public void SparseBookPreservesPositionsAndSendsOnlyChangedPages()
+        {
+            var book = new BookPages(64, _ => 6);
+            book.Receive(40, ["later"]);
+            book.Refresh();
+            book.Receive(2, ["third"]);
+            book.Refresh();
+            Assert.Equal("third", book.Document.Text.Split('\n')[16]);
+            Assert.Equal("later", book.Document.Text.Split('\n')[320]);
+            Assert.False(book.Known(1));
+            book.Document.Place(8, 0, false);
+            Assert.True(book.Document.Replace("second"));
+            book.MarkEdited();
+            var sent = new Dictionary<int, string[]>();
+            book.Flush(sent.TryAdd);
+            Assert.Equal(2, Assert.Single(sent).Key);
+            Assert.Equal("second", sent[2][0]);
+            book.Receive(1, sent[2]);
+            book.Refresh();
+            Assert.False(book.Conflict);
+            book.Document.Place(16, 0, false);
+            Assert.True(book.Document.Replace("new "));
+            book.MarkEdited();
+            sent.Clear();
+            book.Flush(sent.TryAdd);
+            Assert.Equal(3, Assert.Single(sent).Key);
+            Assert.Equal("new third", sent[3][0]);
+        }
+
+        [Fact]
+        public void LateNonemptyPageCannotOverwriteAnEditToAnOmittedPage()
+        {
+            var book = new BookPages(3, _ => 6);
+            book.Document.Replace("draft");
+            book.MarkEdited();
+            book.Receive(0, ["other"]);
+            book.Refresh();
+            Assert.True(book.Conflict);
+            Assert.Equal("draft", book.Document.Text);
+            book.Flush((_, _) => throw new System.Exception("Overwrote a late page"));
+        }
+
+        [Fact]
+        public void SpacePastRightMarginStaysOnItsOriginalPage()
+        {
+            var book = new BookPages(2, _ => 6);
+            string line = new string('x', 26) + " ";
+            book.Receive(0, ["", "", "", "", "", "", "", line]);
+            book.Receive(1, ["next"]);
+            book.Refresh();
+            Assert.Equal(27, book.Document.Rows[7].Length);
+            book.Document.Place(8, 0, false);
+            Assert.True(book.Document.Replace("a "));
+            book.MarkEdited();
+            var sent = new Dictionary<int, string[]>();
+            book.Flush(sent.TryAdd);
+            Assert.Equal(2, Assert.Single(sent).Key);
+            Assert.Equal("a next", sent[2][0]);
+            Assert.Equal(line, book.Original(0)[7]);
+        }
+
+        [Fact]
+        public void SpacesStillSeparateWordsAndRespectTheWireLimit()
+        {
+            var doc = new BookDocument(2, _ => 6);
+            Assert.True(doc.Replace(new string('a', 26) + " "));
+            Assert.Single(doc.Rows);
+            Assert.True(doc.Replace("word"));
+            Assert.Equal(27, doc.Rows[1].Start);
+            Assert.True(doc.Load(new string('a', 24) + " bb"));
+            Assert.Equal(25, doc.Rows[1].Start);
+            Assert.True(doc.Load(new string(' ', 80)));
+            Assert.Equal(79, doc.Rows[0].Length);
+            Assert.False(new BookDocument(1, _ => 6).Load(new string('x', 27)));
+        }
+
+        [Theory]
+        [InlineData("Café", "Zoë")]
+        [InlineData("", "作者")]
+        [InlineData("界界界界界界界界界界界界界界界界界界界界", "界界界界界界界界界界")]
+        public void LegacyFieldsUseFixedUtf8ByteOffsets(string title, string author)
+        {
+            var writer = new StackDataWriter(16);
+            try
+            {
+                Assert.True(NetClientExt.WriteLegacyBookFields(ref writer, title, author));
+                Assert.Equal(90, writer.BytesWritten);
+                var reader = new StackDataReader(writer.BufferWritten);
+                Assert.True(PacketHandlers.ReadBookFields(ref reader, true, out var first, out var second));
+                Assert.Equal((title, author), (first, second));
+                Assert.Equal(0, reader.Remaining);
+            }
+            finally
+            {
+                writer.Dispose();
+            }
+        }
+
+        [Fact]
+        public void RejectsOversizedLegacyFieldsBeforeWritingAnyBytes()
+        {
+            var writer = new StackDataWriter(16);
+            try
+            {
+                Assert.False(NetClientExt.WriteLegacyBookFields(ref writer, new string('界', 20) + "x", ""));
+                Assert.False(NetClientExt.WriteLegacyBookFields(ref writer, "valid", new string('é', 16)));
+                Assert.Equal(0, writer.BytesWritten);
+                Assert.True(ModernBookGump.FitsHeader(new string('界', 10), 30));
+                Assert.False(ModernBookGump.FitsHeader(new string('界', 11), 30));
+                Assert.False(ModernBookGump.FitsHeader("a\0b", 60));
+            }
+            finally
+            {
+                writer.Dispose();
+            }
+        }
+
+        [Fact]
+        public void VariableLengthFieldsStillUseUtf8AndRejectTruncatedPackets()
+        {
+            byte[] fields = [0, 2, 0xC3, 0xA9, 0, 3, 0xE7, 0x95, 0x8C];
+            var reader = new StackDataReader(fields);
+            Assert.True(PacketHandlers.ReadBookFields(ref reader, false, out var title, out var author));
+            Assert.Equal(("é", "界"), (title, author));
+            for (int i = 0; i < fields.Length; i++)
+            {
+                reader = new StackDataReader(fields[..i]);
+                Assert.False(PacketHandlers.ReadBookFields(ref reader, false, out _, out _));
+            }
+            reader = new StackDataReader(new byte[89]);
+            Assert.False(PacketHandlers.ReadBookFields(ref reader, true, out _, out _));
         }
     }
 }

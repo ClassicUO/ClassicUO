@@ -11,7 +11,6 @@ namespace ClassicUO.Game.UI.Gumps
         private readonly Func<char, int> _width;
         private readonly string[][] _received;
         private readonly string[][] _sent;
-        private int _loaded;
         private bool _changed;
         private bool _edited;
         private bool _refreshing;
@@ -21,6 +20,8 @@ namespace ClassicUO.Game.UI.Gumps
             _width = width;
             _received = new string[count][];
             _sent = new string[count][];
+            // A writable book can arrive as just a header, with no page packets at all.
+            Document = new BookDocument(count * Lines, width);
         }
 
         public int Count => _received.Length;
@@ -29,7 +30,7 @@ namespace ClassicUO.Game.UI.Gumps
         public bool Conflict { get; private set; }
         public bool Dirty { get; private set; }
         public bool Known(int page) => _received[page] != null;
-        public string[] Original(int page) => _received[page];
+        public string[] Original(int page) => _received[page] ?? Array.Empty<string>();
 
         public void BeginRefresh() => _refreshing = true;
 
@@ -41,15 +42,17 @@ namespace ClassicUO.Game.UI.Gumps
             }
             if (_edited)
             {
+                // A late blank response confirms the implicit blank baseline.
+                if (!Known(page) && (!_refreshing || _sent[page] == null) && Equal(Original(page), rows))
+                {
+                    _received[page] = rows;
+                    return;
+                }
                 if (!Equal(_sent[page], rows))
                 {
                     Conflict = true;
                 }
                 return;
-            }
-            if (!Known(page))
-            {
-                _loaded++;
             }
             _received[page] = rows;
             _changed = true;
@@ -73,8 +76,7 @@ namespace ClassicUO.Game.UI.Gumps
 
         public void Refresh()
         {
-            // A partial book can be read, but never treat missing pages as empty edits.
-            if (!_changed || _loaded != Count)
+            if (!_changed)
             {
                 return;
             }
@@ -82,6 +84,10 @@ namespace ClassicUO.Game.UI.Gumps
             Lines = 8;
             foreach (var page in _received)
             {
+                if (page == null)
+                {
+                    continue;
+                }
                 if (page.Length > 10)
                 {
                     Document = null;
@@ -97,7 +103,7 @@ namespace ClassicUO.Game.UI.Gumps
             int previous = 0;
             for (int p = 0; p < Count; p++)
             {
-                string[] rows = _received[p];
+                string[] rows = Original(p);
                 for (int i = 0; i < rows.Length; i++)
                 {
                     if (rows[i].Length == 0)
@@ -120,7 +126,7 @@ namespace ClassicUO.Game.UI.Gumps
             // A wider server font or an embedded break must never silently repaginate a book.
             for (int p = 0; p < Count; p++)
             {
-                if (!Equal(_received[p], Page(doc, p)))
+                if (Known(p) && !Equal(_received[p], Page(doc, p)))
                 {
                     Document = null;
                     return;
@@ -170,8 +176,14 @@ namespace ClassicUO.Game.UI.Gumps
             }
             for (int p = 0; p < Count; p++)
             {
+                // An omitted page starts blank. Once sent, compare against the last
+                // successful write so that clearing it is also a real change.
+                if (!Known(p) && _sent[p] == null && p * Lines >= Document.Rows.Count)
+                {
+                    continue;
+                }
                 var rows = Page(Document, p);
-                if (!Equal(rows, _sent[p] ?? _received[p]))
+                if (!Equal(rows, _sent[p] ?? Original(p)))
                 {
                     if (!send(p + 1, rows))
                     {

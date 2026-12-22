@@ -3193,6 +3193,17 @@ namespace ClassicUO.Network
             writer.Dispose();
         }
 
+        internal static bool WriteLegacyBookFields(ref StackDataWriter writer, string title, string author)
+        {
+            if (Encoding.UTF8.GetByteCount(title) > 60 || Encoding.UTF8.GetByteCount(author) > 30)
+            {
+                return false;
+            }
+            writer.WriteUTF8(title, 60);
+            writer.WriteUTF8(author, 30);
+            return true;
+        }
+
         public static bool Send_BookHeaderChanged_Old(this NetClient socket, uint serial, string title, string author)
         {
             const byte ID = 0x93;
@@ -3212,8 +3223,11 @@ namespace ClassicUO.Network
             writer.WriteUInt8(0x00);
             writer.WriteUInt8(0x01);
             writer.WriteUInt16BE(0);
-            writer.WriteASCII(title, 60);
-            writer.WriteASCII(author, 30);
+            if (!WriteLegacyBookFields(ref writer, title, author))
+            {
+                writer.Dispose();
+                return false;
+            }
 
             if (length < 0)
             {
