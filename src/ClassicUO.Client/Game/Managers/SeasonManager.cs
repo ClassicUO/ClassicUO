@@ -229,6 +229,8 @@ namespace ClassicUO.Game.Managers
                 return;
             }
 
+            Directory.CreateDirectory(_seasonsFilePath);
+
             using (StreamWriter writer = new StreamWriter(_seasonsFile))
             {
                 writer.WriteLine("spring,static,0x0CA7,0x0C84");
