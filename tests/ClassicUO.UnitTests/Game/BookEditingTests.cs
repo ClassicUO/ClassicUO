@@ -212,6 +212,33 @@ namespace ClassicUO.UnitTests.Game
         }
 
         [Fact]
+        public void WritableBooksNeverRequestPagesOnOpenOrNavigation()
+        {
+            var book = new BookPages(64, _ => 6);
+            book.Receive(1, ["saved"]);
+            book.Refresh();
+            for (int page = -1; page <= book.Count; page++)
+            {
+                Assert.False(book.NeedsRequest(page, true));
+            }
+            Assert.True(book.NeedsRequest(0, false));
+            Assert.False(book.NeedsRequest(1, false));
+            Assert.True(book.NeedsRequest(63, false));
+            Assert.False(book.NeedsRequest(64, false));
+        }
+
+        [Fact]
+        public void EmptyReadOnlyBookHasNoRequestablePages()
+        {
+            var book = new BookPages(0, _ => 6);
+            book.Refresh();
+            Assert.Equal(0, book.Count);
+            Assert.False(book.NeedsRequest(-1, false));
+            Assert.False(book.NeedsRequest(0, false));
+            book.Flush((_, _) => throw new System.Exception("Unexpected page write"));
+        }
+
+        [Fact]
         public void HeaderOnlyBookCanBeEditedWithoutReceivingAnyPages()
         {
             var book = new BookPages(64, _ => 6);

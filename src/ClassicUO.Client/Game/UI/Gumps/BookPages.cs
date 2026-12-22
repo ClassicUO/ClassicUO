@@ -30,6 +30,10 @@ namespace ClassicUO.Game.UI.Gumps
         public bool Conflict { get; private set; }
         public bool Dirty { get; private set; }
         public bool Known(int page) => _received[page] != null;
+        // UOX3 treats 0x66 requests for writable books as page writes.
+        public bool NeedsRequest(int page, bool editable) =>
+            !editable && (uint)page < Count && !Known(page);
+
         public string[] Original(int page) => _received[page] ?? Array.Empty<string>();
 
         public void BeginRefresh() => _refreshing = true;

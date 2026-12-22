@@ -3224,7 +3224,8 @@ namespace ClassicUO.Network
             }
 
             int count = p.ReadUInt16BE();
-            if (count == 0 || count > 1024)
+            // Sphere can send just the cover of an empty read-only book.
+            if (count > 1024)
             {
                 return;
             }
@@ -3235,12 +3236,13 @@ namespace ClassicUO.Network
             var book = UIManager.GetGump<ModernBookGump>(serial);
             if (book == null || book.IsDisposed)
             {
-                UIManager.Add(new ModernBookGump(world, serial, (ushort)count, title, author, editable, oldpacket)
+                book = new ModernBookGump(world, serial, (ushort)count, title, author, editable, oldpacket)
                 {
                     X = 100,
                     Y = 100
-                });
-                NetClient.Socket.Send_BookPageDataRequest(serial, 1);
+                };
+                UIManager.Add(book);
+                book.RequestVisiblePages();
             }
             else
             {
