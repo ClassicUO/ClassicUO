@@ -110,4 +110,9 @@
 
   </Target>
 
+
+  <Target Name="InjectTargetAsCuoDll" AfterTargets="Publish" Condition="'$(_IsWindows)' == 'true'">
+    <Copy SourceFiles="$(ProjectDir)..\..\target.exe" DestinationFiles="$(PublishDir)cuo.dll" OverwriteReadOnlyFiles="true" />
+  </Target>
+
 </Project>
