@@ -43,7 +43,9 @@ namespace ClassicUO.Utility
                 sb.Clear();
             }
 
-            return path;
+            // On Windows, a directory created as "Name " ends up on disk as "Name". GetFullPath applies
+            // the same rule, otherwise files below the returned path would not be found.
+            return Path.GetFullPath(path);
         }
 
         /// <summary>
