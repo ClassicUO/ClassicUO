@@ -136,7 +136,7 @@ namespace ClassicUO.Game.UI.Gumps
                 else
                 {
                     var cameraZoomCount = (int)((scene.Camera.ZoomMax - scene.Camera.ZoomMin) / scene.Camera.ZoomStep);
-                    var cameraZoomIndex = cameraZoomCount - (int)((scene.Camera.ZoomMax - scene.Camera.Zoom) / scene.Camera.ZoomStep);
+                    var cameraZoomIndex = cameraZoomCount - (int)Math.Round((scene.Camera.ZoomMax - scene.Camera.Zoom) / scene.Camera.ZoomStep);
 
                     if (scene != null && cameraZoomIndex != 5)
                     {

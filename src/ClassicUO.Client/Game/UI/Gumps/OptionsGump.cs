@@ -1747,7 +1747,7 @@ namespace ClassicUO.Game.UI.Gumps
             section2.Add(AddLabel(null, ResGumps.DefaultZoom, startX, startY));
 
             var cameraZoomCount = (int)((camera.ZoomMax - camera.ZoomMin) / camera.ZoomStep);
-            var cameraZoomIndex = cameraZoomCount - (int)((camera.ZoomMax - camera.Zoom) / camera.ZoomStep);
+            var cameraZoomIndex = cameraZoomCount - (int)Math.Round((camera.ZoomMax - camera.Zoom) / camera.ZoomStep);
 
             section2.AddRight
             (
