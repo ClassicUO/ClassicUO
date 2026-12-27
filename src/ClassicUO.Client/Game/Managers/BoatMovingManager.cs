@@ -264,22 +264,13 @@ namespace ClassicUO.Game.Managers
 
                     if (removeStep)
                     {
-                        item.X = step.X;
-                        item.Y = step.Y;
-                        item.Z = step.Z;
-                        item.UpdateScreenPosition();
+                        item.SetInWorldTile(step.X, step.Y, step.Z);
 
                         item.Offset.X = 0;
                         item.Offset.Y = 0;
                         item.Offset.Z = 0;
 
                         deques.RemoveFromFront();
-
-
-                        if (item.TNext != null || item.TPrevious != null)
-                        {
-                            item.AddToTile();
-                        }
 
                         house?.Generate(true, true, true);
 
@@ -369,19 +360,25 @@ namespace ClassicUO.Game.Managers
 
                     if (removeStep)
                     {
-                        entity.X = (ushort) (x - it.X);
-                        entity.Y = (ushort) (y - it.Y);
-                        entity.Z = (sbyte) (z - it.Z);
-                        entity.UpdateScreenPosition();
+                        ushort tileX = (ushort) (x - it.X);
+                        ushort tileY = (ushort) (y - it.Y);
+                        sbyte tileZ = (sbyte) (z - it.Z);
+
+                        if (BelongsOnWorldTile(entity))
+                        {
+                            entity.SetInWorldTile(tileX, tileY, tileZ);
+                        }
+                        else
+                        {
+                            entity.X = tileX;
+                            entity.Y = tileY;
+                            entity.Z = tileZ;
+                            entity.UpdateScreenPosition();
+                        }
 
                         entity.Offset.X = 0;
                         entity.Offset.Y = 0;
                         entity.Offset.Z = 0;
-
-                        if (entity.TPrevious != null || entity.TNext != null)
-                        {
-                            entity.AddToTile();
-                        }
                     }
                     else
                     {
@@ -392,6 +389,15 @@ namespace ClassicUO.Game.Managers
                     }
                 }
             }
+        }
+
+        // A deck entity is re-added to its world tile when a smooth step is
+        // committed, the same way the non-smooth UpdateGameObject path does.
+        // An item that got equipped or stowed in a container in the meantime is
+        // not on the ground anymore and must not be dropped back onto a tile.
+        internal static bool BelongsOnWorldTile(Entity entity)
+        {
+            return !(entity is Item item) || item.OnGround;
         }
 
         private void GetEndPosition
