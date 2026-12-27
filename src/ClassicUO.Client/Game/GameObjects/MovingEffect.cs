@@ -113,7 +113,7 @@ namespace ClassicUO.Game.GameObjects
             }
             else
             {
-                s0 = target;
+                s0 = offset;
             }
 
 
